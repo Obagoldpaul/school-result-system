@@ -2159,7 +2159,67 @@ class TimetableFormTests(TestCase):
             ),
             templates,
         )
-      
+    
+    def test_timetable_form_orders_sessions_and_terms_chronologically(self):
+        from datetime import date
+
+        earlier_session = AcademicSession.objects.create(
+            school=self.school,
+            name="2024/2025",
+        )
+
+        later_session = AcademicSession.objects.create(
+            school=self.school,
+            name="2025/2026",
+        )
+
+        earlier_term = Term.objects.create(
+            session=earlier_session,
+            name=Term.TermName.SECOND,
+            start_date=date(2024, 9, 1),
+            end_date=date(2024, 12, 15),
+        )
+
+        later_term = Term.objects.create(
+            session=later_session,
+            name=Term.TermName.FIRST,
+            start_date=date(2025, 1, 5),
+            end_date=date(2025, 3, 31),
+        )
+
+        form = TimetableForm(school=self.school)
+
+        session_ids = [
+            int(value)
+            for value, label in form.fields["session"].choices
+            if value
+        ]
+
+        self.assertEqual(
+            session_ids,
+            [earlier_session.pk, later_session.pk, self.session.pk],
+        )
+
+        term_ids = [
+            int(value)
+            for value, label in form.fields["term"].choices
+            if value
+        ]
+
+        self.assertEqual(
+            term_ids,
+            [earlier_term.pk, later_term.pk, self.term.pk],
+        )
+
+        self.assertNotIn(
+            self.other_session,
+            form.fields["session"].queryset,
+        )
+
+        self.assertNotIn(
+            self.other_term,
+            form.fields["term"].queryset,
+        )
             
 class TeacherAvailabilityModelTests(TestCase):
     @classmethod

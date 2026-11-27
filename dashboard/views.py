@@ -2,6 +2,7 @@ from django.shortcuts import render
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect, render
+from django.core.exceptions import ValidationError
 
 from academics.models import AcademicSession, Term
 from accounts.permissions import is_management
@@ -15,6 +16,7 @@ from .services import (
 from django.db import IntegrityError
 from students.models import Student, SchoolClass, Department
 from schools.utils import school_has_feature
+from academics.utils import sort_sessions_chronologically
 
 @login_required
 def home(request):
@@ -105,9 +107,9 @@ def academic_management(request):
         is_current=True
     ).first()
 
-    sessions = AcademicSession.objects.filter(
-        school=school
-    ).order_by("-name")
+    sessions = sort_sessions_chronologically(
+        AcademicSession.objects.filter(school=school)
+    )
 
     # Which session are we viewing?
     selected_session_id = request.GET.get("session")
@@ -264,12 +266,22 @@ def create_term(request):
         )
         return redirect("academic_management")
 
-    Term.objects.create(
+    term = Term(
         session=session,
         name=name,
         start_date=start_date,
         end_date=end_date,
     )
+
+    try:
+        term.full_clean()
+        term.save()
+    except ValidationError as error:
+        for field_errors in error.error_dict.values():
+            for error_message in field_errors:
+                messages.error(request, error_message.message)
+
+        return redirect("academic_management")
 
     messages.success(
         request,

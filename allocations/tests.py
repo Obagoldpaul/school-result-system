@@ -18,7 +18,7 @@ from .forms import (
 )
 
 
-from datetime import timedelta
+from datetime import date, timedelta
 from django.utils import timezone
 
 from schools.models import (
@@ -340,6 +340,53 @@ class SubjectAllocationFormTests(AllocationTestMixin, TestCase):
             form.fields["term"].queryset,
         )
     
+    def test_term_dropdown_uses_chronological_order(self):
+        earlier_session = AcademicSession.objects.create(
+            school=self.school1,
+            name="2024/2025",
+        )
+        later_session = AcademicSession.objects.create(
+            school=self.school1,
+            name="2025/2026",
+        )
+
+        earlier_term = Term.objects.create(
+            session=earlier_session,
+            name=Term.TermName.SECOND,
+            start_date=date(2024, 9, 1),
+            end_date=date(2024, 12, 15),
+        )
+
+        later_term = Term.objects.create(
+            session=later_session,
+            name=Term.TermName.FIRST,
+            start_date=date(2025, 1, 5),
+            end_date=date(2025, 3, 31),
+        )
+
+        form = SubjectAllocationForm(user=self.user1)
+
+        displayed_term_ids = [
+            int(value)
+            for value, label in form.fields["term"].choices
+            if value
+        ]
+
+        self.assertEqual(
+            displayed_term_ids,
+            [
+                earlier_term.pk,
+                later_term.pk,
+                self.term1.pk,
+            ],
+        )
+
+        # The original school-scoped queryset remains intact.
+        self.assertEqual(
+            set(form.fields["term"].queryset),
+            {self.term1, earlier_term, later_term},
+        )
+    
     def test_form_excludes_inactive_classes(self):
         self.class1.is_active = False
         self.class1.save(update_fields=["is_active"])
@@ -606,6 +653,104 @@ class CarryForwardAllocationFormTests(AllocationTestMixin, TestCase):
         self.assertEqual(
             form.initial["to_term"],
             self.first_term,
+        )
+        
+    def test_first_term_uses_actual_chronology_when_session_names_conflict(self):
+        # Make the previous session's name appear newer than the current
+        # session, deliberately conflicting with the actual term dates.
+        self.session2.name = "2027/2028"
+        self.session2.save(update_fields=["name"])
+
+        self.previous_third_term.start_date = date(2025, 9, 1)
+        self.previous_third_term.end_date = date(2025, 12, 15)
+        self.previous_third_term.save(
+            update_fields=["start_date", "end_date"]
+        )
+
+        self.first_term.start_date = date(2026, 1, 5)
+        self.first_term.end_date = date(2026, 3, 31)
+        self.first_term.save(
+            update_fields=["start_date", "end_date"]
+        )
+
+        self.first_term.is_current = True
+        self.first_term.save(update_fields=["is_current"])
+
+        self.second_term.is_current = False
+        self.second_term.save(update_fields=["is_current"])
+
+        form = CarryForwardAllocationForm(user=self.user1)
+
+        self.assertEqual(
+            form.initial.get("from_session"),
+            self.session2,
+        )
+        self.assertEqual(
+            form.initial.get("from_term"),
+            self.previous_third_term,
+        )
+        self.assertEqual(
+            form.initial["to_term"],
+            self.first_term,
+        )
+        
+    def test_session_and_term_dropdowns_use_chronological_order(self):
+        self.previous_third_term.start_date = date(2025, 9, 1)
+        self.previous_third_term.end_date = date(2025, 12, 15)
+        self.previous_third_term.save(
+            update_fields=["start_date", "end_date"]
+        )
+
+        self.first_term.start_date = date(2026, 1, 5)
+        self.first_term.end_date = date(2026, 3, 31)
+        self.first_term.save(
+            update_fields=["start_date", "end_date"]
+        )
+
+        self.second_term.start_date = date(2026, 4, 5)
+        self.second_term.end_date = date(2026, 6, 30)
+        self.second_term.save(
+            update_fields=["start_date", "end_date"]
+        )
+
+        self.third_term.start_date = date(2026, 9, 1)
+        self.third_term.end_date = date(2026, 12, 15)
+        self.third_term.save(
+            update_fields=["start_date", "end_date"]
+        )
+
+        form = CarryForwardAllocationForm(user=self.user1)
+
+        session_choice_ids = [
+            int(value)
+            for value, label in form.fields["from_session"].choices
+            if value
+        ]
+
+        self.assertEqual(
+            session_choice_ids,
+            [self.session2.pk, self.session1.pk],
+        )
+
+        from_term_choice_ids = [
+            int(value)
+            for value, label in form.fields["from_term"].choices
+            if value
+        ]
+
+        self.assertEqual(
+            from_term_choice_ids,
+            [
+                self.first_term.pk,
+                self.second_term.pk,
+                self.third_term.pk,
+            ],
+        )
+
+        # Other-school sessions must remain excluded.
+        self.assertNotIn(
+            self.other_session,
+            form.fields["from_session"].queryset,
         )
 
 

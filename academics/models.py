@@ -1,5 +1,5 @@
 from django.db import models
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 
 
 class AcademicSession(models.Model):
@@ -75,6 +75,66 @@ class Term(models.Model):
 
     class Meta:
         unique_together = ('session', 'name')
+        
+    def clean(self):
+        super().clean()
+
+        errors = {}
+
+        if not self.session_id:
+            raise ValidationError(
+                "An academic term must belong to an academic session."
+            )
+
+        # Preserve existing legacy terms whose dates have not
+        # been changed, even if their dates are incomplete.
+        dates_unchanged = False
+
+        if self.pk:
+            original = (
+                Term.objects
+                .filter(pk=self.pk)
+                .values("start_date", "end_date")
+                .first()
+            )
+
+            if original:
+                dates_unchanged = (
+                    original["start_date"] == self.start_date
+                    and original["end_date"] == self.end_date
+                )
+
+        # New terms must have both dates.
+        # Existing incomplete terms may remain unchanged.
+        if not self.start_date or not self.end_date:
+            if self._state.adding or not dates_unchanged:
+                errors["start_date"] = (
+                    "Both the start date and end date are required."
+                )
+
+        else:
+            if self.end_date < self.start_date:
+                errors["end_date"] = (
+                    "The end date cannot be earlier than the start date."
+                )
+
+            else:
+                overlapping_terms = Term.objects.filter(
+                    session__school_id=self.session.school_id,
+                    start_date__isnull=False,
+                    end_date__isnull=False,
+                    start_date__lte=self.end_date,
+                    end_date__gte=self.start_date,
+                ).exclude(pk=self.pk)
+
+                if overlapping_terms.exists():
+                    errors["start_date"] = (
+                        "These dates overlap with another academic term "
+                        "in this school. Choose a different date range."
+                    )
+
+        if errors:
+            raise ValidationError(errors)
 
     def save(self, *args, **kwargs):
 

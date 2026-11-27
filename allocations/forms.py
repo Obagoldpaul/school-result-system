@@ -1,5 +1,9 @@
 from django import forms
 
+from academics.utils import (
+    sort_terms_chronologically,
+    sort_sessions_chronologically,
+)
 from .models import SubjectAllocation
 from teachers.models import Teacher
 from subjects.models import Subject
@@ -7,6 +11,23 @@ from students.models import SchoolClass
 from academics.models import AcademicSession, Term
 
 
+def set_chronological_choices(field, objects):
+    """
+    Set dropdown choices in chronological order while preserving
+    the field's original queryset for Django validation.
+    """
+    choices = []
+
+    if field.empty_label is not None:
+        choices.append(("", field.empty_label))
+
+    choices.extend(
+        (obj.pk, field.label_from_instance(obj))
+        for obj in objects
+    )
+
+    field.choices = choices
+    
 class SubjectAllocationForm(forms.ModelForm):
 
     class Meta:
@@ -46,6 +67,13 @@ class SubjectAllocationForm(forms.ModelForm):
             ).order_by(
                 '-session__name',
                 'name',
+            )
+            
+            set_chronological_choices(
+                self.fields["term"],
+                sort_terms_chronologically(
+                    self.fields["term"].queryset
+                ),
             )
 
         else:
@@ -101,6 +129,13 @@ class BulkSubjectAllocationForm(forms.Form):
                 '-session__name',
                 'name',
             )
+        )
+        
+        set_chronological_choices(
+            self.fields["term"],
+            sort_terms_chronologically(
+                self.fields["term"].queryset
+            ),
         )
 
     def get_teachers(self):
@@ -239,46 +274,46 @@ class CarryForwardAllocationForm(forms.Form):
         self.fields["from_session"].queryset = sessions
         self.fields["to_session"].queryset = sessions
         
+        ordered_sessions = sort_sessions_chronologically(sessions)
+
+        set_chronological_choices(
+            self.fields["from_session"],
+            ordered_sessions,
+        )
+        set_chronological_choices(
+            self.fields["to_session"],
+            ordered_sessions,
+        )
+        
         self.school_terms = terms
 
-        current_term = (
-            terms.filter(is_current=True)
-            .order_by("-session__name", "name")
-            .first()
-        )
+        ordered_terms = sort_terms_chronologically(terms)
+
+        current_term = terms.filter(is_current=True).first()
 
         if current_term:
-            current_session = current_term.session
-            previous_term = None
+            current_index = next(
+                (
+                    index
+                    for index, term in enumerate(ordered_terms)
+                    if term.pk == current_term.pk
+                ),
+                None,
+            )
 
-            if current_term.name == Term.TermName.SECOND:
-                previous_term = terms.filter(
-                    session=current_session,
-                    name=Term.TermName.FIRST,
-                ).first()
+            previous_term = (
+                ordered_terms[current_index - 1]
+                if current_index is not None and current_index > 0
+                else None
+            )
 
-            elif current_term.name == Term.TermName.THIRD:
-                previous_term = terms.filter(
-                    session=current_session,
-                    name=Term.TermName.SECOND,
-                ).first()
-
-            elif current_term.name == Term.TermName.FIRST:
-                previous_term = (
-                    terms.filter(
-                        session__name__lt=current_session.name,
-                        name=Term.TermName.THIRD,
-                    )
-                    .order_by("-session__name")
-                    .first()
-                )
-
-            self.initial["to_session"] = current_session
+            self.initial["to_session"] = current_term.session
             self.initial["to_term"] = current_term
 
             if previous_term:
                 self.initial["from_session"] = previous_term.session
                 self.initial["from_term"] = previous_term
+
 
         from_session = self.initial.get("from_session")
         to_session = self.initial.get("to_session")
@@ -290,6 +325,20 @@ class CarryForwardAllocationForm(forms.Form):
         self.fields["to_term"].queryset = terms.filter(
             session=to_session,
         ) if to_session else Term.objects.none()
+        
+        set_chronological_choices(
+            self.fields["from_term"],
+            sort_terms_chronologically(
+                self.fields["from_term"].queryset
+            ),
+        )
+
+        set_chronological_choices(
+            self.fields["to_term"],
+            sort_terms_chronologically(
+                self.fields["to_term"].queryset
+            ),
+        )
 
     def clean(self):
         cleaned_data = super().clean()

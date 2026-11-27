@@ -25,6 +25,11 @@ from accounts.permissions import (
 from django.core.exceptions import PermissionDenied
 from django.db.models import F
 
+from academics.utils import (
+    sort_terms_chronologically,
+    sort_sessions_chronologically,
+)
+
 from django.views.decorators.http import require_POST
 from django.db import transaction
 from urllib.parse import urlencode
@@ -100,10 +105,7 @@ def select_allocation(request):
             session=selected_session
         )
 
-    terms = terms.order_by(
-        '-session__name',
-        'name',
-    )
+    
 
     # ---------------------------------------------------------
     # SELECTED TERM
@@ -134,7 +136,12 @@ def select_allocation(request):
             else:
                 selected_term_obj = current_term
                 term_id = str(current_term.id)
+                
+    # ---------------------------------------------------------
+    # CHRONOLOGICAL TERM ORDER
+    # ---------------------------------------------------------
 
+    terms = sort_terms_chronologically(terms)
     # ---------------------------------------------------------
     # FILTER ALLOCATIONS
     # ---------------------------------------------------------
@@ -197,10 +204,8 @@ def select_allocation(request):
     # SESSIONS
     # ---------------------------------------------------------
 
-    sessions = AcademicSession.objects.filter(
-        school=school
-    ).order_by(
-        '-name'
+    sessions = sort_sessions_chronologically(
+        AcademicSession.objects.filter(school=school)
     )
 
     # ---------------------------------------------------------
@@ -565,10 +570,8 @@ def class_results(request):
     # ACADEMIC SESSIONS
     # -------------------------------------------------
 
-    sessions = AcademicSession.objects.filter(
-        school=school
-    ).order_by(
-        '-name'
+    sessions = sort_sessions_chronologically(
+        AcademicSession.objects.filter(school=school)
     )
 
     results = None
@@ -848,11 +851,10 @@ def select_report_term(request, student_id):
         from django.core.exceptions import PermissionDenied
         raise PermissionDenied("You can only view your own report cards.")
 
-    terms = Term.objects.filter(
-        session__school=student.school
-    ).order_by(
-        'session',
-        'name'
+    terms = sort_terms_chronologically(
+        Term.objects.filter(
+            session__school=student.school
+        )
     )
     return render(request, 'scores/select_report_term.html', {
         'student': student,

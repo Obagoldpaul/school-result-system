@@ -269,3 +269,90 @@ class Student(models.Model):
             f"{self.user.get_full_name() or self.user.username}"
             f" - {self.school_class}"
         )
+        
+
+class StudentClassHistory(models.Model):
+
+    class ChangeType(models.TextChoices):
+        PROMOTION = "PROMOTION", "Promotion"
+        REASSIGNMENT = "REASSIGNMENT", "Class Reassignment"
+        CORRECTION = "CORRECTION", "Class Correction"
+
+    student = models.ForeignKey(
+        Student,
+        on_delete=models.PROTECT,
+        related_name="class_history",
+    )
+
+    previous_class = models.ForeignKey(
+        SchoolClass,
+        on_delete=models.PROTECT,
+        related_name="previous_student_class_history",
+    )
+
+    new_class = models.ForeignKey(
+        SchoolClass,
+        on_delete=models.PROTECT,
+        related_name="new_student_class_history",
+    )
+
+    change_type = models.CharField(
+        max_length=20,
+        choices=ChangeType.choices,
+    )
+
+    reason = models.TextField(
+        blank=True,
+    )
+
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="student_class_changes",
+    )
+
+    changed_at = models.DateTimeField(
+        auto_now_add=True,
+    )
+
+    class Meta:
+        ordering = ["-changed_at"]
+
+    def __str__(self):
+        return (
+            f"{self.student} - "
+            f"{self.previous_class} to {self.new_class}"
+        )
+
+    def clean(self):
+        super().clean()
+
+        if not self.student_id:
+            return
+
+        student_school_id = self.student.school_class.school_id
+
+        if self.previous_class_id and (
+            self.previous_class.school_id != student_school_id
+        ):
+            raise ValidationError(
+                "The previous class must belong to the student's school."
+            )
+
+        if self.new_class_id and (
+            self.new_class.school_id != student_school_id
+        ):
+            raise ValidationError(
+                "The new class must belong to the student's school."
+            )
+
+        if (
+            self.previous_class_id
+            and self.new_class_id
+            and self.previous_class_id == self.new_class_id
+        ):
+            raise ValidationError(
+                "The previous and new classes cannot be the same."
+            )

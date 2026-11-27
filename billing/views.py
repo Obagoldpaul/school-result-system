@@ -48,7 +48,11 @@ from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django import forms
 from decimal import Decimal
-from academics.utils import get_term_order
+from academics.utils import (
+    get_term_order,
+    sort_terms_chronologically,
+    sort_sessions_chronologically,
+)
 
 
 @login_required
@@ -886,10 +890,8 @@ def session_financial_report(request):
             collected / expected_revenue
         ) * Decimal("100")
 
-    sessions = (
-        AcademicSession.objects
-        .filter(school=school)
-        .order_by("-name")
+    sessions = sort_sessions_chronologically(
+        AcademicSession.objects.filter(school=school)
     )
 
     return render(
@@ -2303,12 +2305,8 @@ def students_owing(request):
 
             term_arrears = Decimal("0.00")
 
-            for account_term in sorted(
+            for account_term in sort_terms_chronologically(
                 account_terms,
-                key=lambda item: (
-                    item.session_id,
-                    get_term_order(item),
-                ),
             ):
 
                 account_breakdown = get_student_fee_breakdown(
@@ -2519,12 +2517,8 @@ def students_owing_print(request):
 
         outstanding_terms = []
 
-        for account_term in sorted(
+        for account_term in sort_terms_chronologically(
             account_terms,
-            key=lambda item: (
-                item.session_id,
-                get_term_order(item),
-            ),
         ):
 
             account_breakdown = get_student_fee_breakdown(
@@ -3933,16 +3927,18 @@ def student_account_statement(request, student_id):
     # Deliberately derive paid amounts through get_student_fee_breakdown(),
     # which sums PaymentAllocation records.  Raw Payment amounts are not used:
     # legacy, unallocated payments must not reduce a category or term balance.
-    sessions = AcademicSession.objects.filter(
-        school=request.user.school,
-    ).order_by("id")
+    sessions = sort_sessions_chronologically(
+        AcademicSession.objects.filter(
+            school=request.user.school,
+        )
+    )
     statement_sessions = []
     total_charged = Decimal("0.00")
     total_allocated = Decimal("0.00")
 
     for session in sessions:
         term_rows = []
-        for term in sorted(session.terms.all(), key=get_term_order):
+        for term in sort_terms_chronologically(session.terms.all()):
             breakdown = get_student_fee_breakdown(student, term)
             charged = sum((item["amount"] for item in breakdown), Decimal("0.00"))
             allocated = sum((item["paid"] for item in breakdown), Decimal("0.00"))

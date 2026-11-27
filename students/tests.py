@@ -4,14 +4,30 @@ from django.test import TestCase
 from django.test import TestCase
 from django.urls import reverse
 
+from django.contrib import admin
+from django.test import RequestFactory
+from students.admin import StudentAdmin
+
+from unittest.mock import patch
 from accounts.models import User
 from schools.models import School, SchoolRole, Permission
-from students.models import Student, SchoolClass
+from students.models import (
+    Student,
+    SchoolClass,
+    StudentClassHistory,
+)
 from students.forms import (
     StudentRegistrationForm,
     generate_admission_number,
 )
 
+from django.core.exceptions import ValidationError
+from students.services import (
+    change_student_class,
+    get_student_class_at_term_end,
+    get_student_term_performance_eligibility,
+    get_student_cumulative_performance,
+)
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.utils import timezone
@@ -21,6 +37,15 @@ from io import BytesIO
 
 from PIL import Image
 from django.core.files.uploadedfile import SimpleUploadedFile
+
+from datetime import date, datetime
+from types import SimpleNamespace
+
+from academics.models import AcademicSession, Term
+
+from allocations.models import SubjectAllocation
+from subjects.models import Subject
+from teachers.models import Teacher
 
 
 class StudentPermissionTests(TestCase):
@@ -506,6 +531,13 @@ class StudentPassportEditOptimizationTests(TestCase):
             section=SchoolClass.Section.JUNIOR_SECONDARY,
             is_active=True,
         )
+        
+        self.destination_class = SchoolClass.objects.create(
+            school=self.school,
+            name="JSS2",
+            section=SchoolClass.Section.JUNIOR_SECONDARY,
+            is_active=True,
+        )
 
         self.student_user = User.objects.create_user(
             username="edit_image_student",
@@ -519,6 +551,75 @@ class StudentPassportEditOptimizationTests(TestCase):
             admission_status="ACTIVE",
             is_active=True,
         )
+        
+    def test_student_profile_displays_class_history_and_enforces_school_boundary(self):
+        students_view = Permission.objects.create(
+            code="students.view",
+            name="View Students",
+            module="Students",
+        )
+        self.role.permissions.add(students_view)
+
+        # Give the student a recorded class change.
+        self.student.school_class = self.destination_class
+        self.student.save(update_fields=["school_class"])
+
+        StudentClassHistory.objects.create(
+            student=self.student,
+            previous_class=self.school_class,
+            new_class=self.destination_class,
+            change_type=StudentClassHistory.ChangeType.PROMOTION,
+            reason="End-of-session promotion",
+            changed_by=self.user,
+        )
+
+        self.client.force_login(self.user)
+
+        # The user's own school profile should display its history.
+        response = self.client.get(
+            reverse(
+                "student_profile",
+                kwargs={"student_id": self.student.id},
+            )
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Class History")
+        self.assertContains(response, "JSS1")
+        self.assertContains(response, "JSS2")
+        self.assertContains(response, "End-of-session promotion")
+
+        # A student belonging to another school must remain inaccessible.
+        another_school = School.objects.create(
+            name="Another Test School",
+            code="OTHER-001",
+        )
+
+        another_class = SchoolClass.objects.create(
+            school=another_school,
+            name="JSS1",
+            section=SchoolClass.Section.JUNIOR_SECONDARY,
+        )
+
+        another_student_user = User.objects.create_user(
+            username="another_school_student",
+            password="password123",
+            school=another_school,
+        )
+
+        another_student = Student.objects.create(
+            user=another_student_user,
+            school_class=another_class,
+        )
+
+        foreign_response = self.client.get(
+            reverse(
+                "student_profile",
+                kwargs={"student_id": another_student.id},
+            )
+        )
+
+        self.assertEqual(foreign_response.status_code, 404)
 
     def create_large_jpeg(self):
         image = Image.new("RGB", (2400, 1800), "white")
@@ -594,6 +695,109 @@ class StudentPassportEditOptimizationTests(TestCase):
                 passport_file.size,
                 2 * 1024 * 1024,
             )
+            
+    def test_student_edit_records_class_change(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse(
+                "edit_student",
+                kwargs={"student_id": self.student.id},
+            ),
+            data={
+                "first_name": "Updated",
+                "last_name": "Student",
+                "school_class": self.destination_class.id,
+                "department": "",
+                "admission_status": "ACTIVE",
+                "is_active": "on",
+                "class_change_reason": "Promotion to JSS2",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(
+            self.student.school_class,
+            self.destination_class,
+        )
+
+        self.assertEqual(
+            self.student.user.first_name,
+            "Updated",
+        )
+
+        history = StudentClassHistory.objects.get(
+            student=self.student
+        )
+
+        self.assertEqual(
+            history.previous_class,
+            self.school_class,
+        )
+
+        self.assertEqual(
+            history.new_class,
+            self.destination_class,
+        )
+
+        self.assertEqual(
+            history.change_type,
+            StudentClassHistory.ChangeType.REASSIGNMENT,
+        )
+
+        self.assertEqual(
+            history.reason,
+            "Promotion to JSS2",
+        )
+
+        self.assertEqual(history.changed_by, self.user)
+        
+    
+    def test_failed_class_change_rolls_back_profile_updates(self):
+        self.client.force_login(self.user)
+
+        with patch(
+            "students.views.change_student_class",
+            side_effect=ValidationError("Simulated class-change failure"),
+        ):
+            with self.assertRaises(ValidationError):
+                self.client.post(
+                    reverse(
+                        "edit_student",
+                        kwargs={"student_id": self.student.id},
+                    ),
+                    data={
+                        "first_name": "Should Not Be Saved",
+                        "last_name": "Student",
+                        "school_class": self.destination_class.id,
+                        "department": "",
+                        "admission_status": "ACTIVE",
+                        "is_active": "on",
+                    },
+                )
+
+        self.student.refresh_from_db()
+        self.student.user.refresh_from_db()
+
+        self.assertEqual(
+            self.student.user.first_name,
+            "",
+        )
+
+        self.assertEqual(
+            self.student.school_class,
+            self.school_class,
+        )
+
+        self.assertEqual(
+            StudentClassHistory.objects.filter(
+                student=self.student
+            ).count(),
+            0,
+        )
             
 class AdmissionNumberGenerationTests(TestCase):
 
@@ -840,3 +1044,867 @@ class AdmissionNumberUpdateCommandTests(TestCase):
             "does not match the expected format",
             output.getvalue(),
         )
+
+
+class StudentClassChangeServiceTests(TestCase):
+
+    def setUp(self):
+        self.school_a = School.objects.create(
+            name="Class History School A",
+            code="CHSA",
+        )
+
+        self.school_b = School.objects.create(
+            name="Class History School B",
+            code="CHSB",
+        )
+        
+        self.promote_role = SchoolRole.objects.create(
+            school=self.school_a,
+            name="Class Promotion Manager",
+        )
+
+        self.promote_permission = Permission.objects.create(
+            code="classes.promote",
+            name="Promote Students",
+            module="Classes",
+        )
+
+        self.promote_role.permissions.add(
+            self.promote_permission
+        )
+
+        self.staff_a = User.objects.create_user(
+            username="class_history_staff_a",
+            password="testpassword123",
+            school=self.school_a,
+            role=User.Role.TEACHER,
+            school_role=self.promote_role,
+        )
+
+        self.staff_b = User.objects.create_user(
+            username="class_history_staff_b",
+            password="testpassword123",
+            school=self.school_b,
+            role=User.Role.TEACHER,
+        )
+
+        self.student_user = User.objects.create_user(
+            username="class_history_student",
+            password="testpassword123",
+            school=self.school_a,
+            role=User.Role.STUDENT,
+        )
+
+        self.class_a = SchoolClass.objects.create(
+            school=self.school_a,
+            name="JSS1",
+            section=SchoolClass.Section.JUNIOR_SECONDARY,
+        )
+
+        self.class_b = SchoolClass.objects.create(
+            school=self.school_a,
+            name="JSS2",
+            section=SchoolClass.Section.JUNIOR_SECONDARY,
+        )
+
+        self.school_b_class = SchoolClass.objects.create(
+            school=self.school_b,
+            name="JSS1",
+            section=SchoolClass.Section.JUNIOR_SECONDARY,
+        )
+        
+        self.class_c = SchoolClass.objects.create(
+            school=self.school_a,
+            name="SS1",
+            section=SchoolClass.Section.SENIOR_SECONDARY,
+        )
+
+        self.student = Student.objects.create(
+            user=self.student_user,
+            school_class=self.class_a,
+            admission_number="CHSA-001",
+            admission_status="ACTIVE",
+            is_active=True,
+        )
+        
+        self.second_student_user = User.objects.create_user(
+            username="class_history_student_2",
+            password="testpassword123",
+            school=self.school_a,
+            role=User.Role.STUDENT,
+        )
+
+        self.second_student = Student.objects.create(
+            user=self.second_student_user,
+            school_class=self.class_a,
+            admission_number="CHSA-002",
+            admission_status="ACTIVE",
+            is_active=True,
+        )
+        
+        self.teacher_user = User.objects.create_user(
+            username="class_history_subject_teacher",
+            password="testpassword123",
+            school=self.school_a,
+            role=User.Role.TEACHER,
+        )
+
+        self.teacher = Teacher.objects.create(
+            user=self.teacher_user,
+            staff_id="CHSA-T001",
+        )
+
+        self.subject_a = Subject.objects.create(
+            school=self.school_a,
+            name="Mathematics",
+            code="CHSA-MATH",
+        )
+
+        self.subject_b = Subject.objects.create(
+            school=self.school_a,
+            name="English",
+            code="CHSA-ENG",
+        )
+        
+        self.session = AcademicSession.objects.create(
+            school=self.school_a,
+            name="2026/2027",
+        )
+
+        self.term = Term.objects.create(
+            session=self.session,
+            name=Term.TermName.FIRST,
+            start_date=date(2026, 11, 1),
+            end_date=date(2026, 11, 22),
+        )
+
+        self.migration_recorder_patcher = patch(
+            "students.services.MigrationRecorder"
+        )
+        self.mock_migration_recorder = (
+            self.migration_recorder_patcher.start()
+        )
+        self.addCleanup(self.migration_recorder_patcher.stop)
+
+        self.mock_migration_recorder.return_value.migration_qs.filter.return_value.first.return_value = (
+            SimpleNamespace(
+                applied=timezone.make_aware(
+                    datetime(2026, 11, 20, 12, 0),
+                    timezone.get_current_timezone(),
+                )
+            )
+        )
+        
+        
+    def set_history_timestamp(self, history, timestamp):
+        StudentClassHistory.objects.filter(
+            pk=history.pk
+        ).update(
+            changed_at=timezone.make_aware(
+                timestamp,
+                timezone.get_current_timezone(),
+            )
+        )
+        
+    def test_term_end_class_is_current_class_when_no_changes_exist(self):
+        result = get_student_class_at_term_end(
+            self.student,
+            self.term,
+        )
+
+        self.assertEqual(result, self.class_a)
+        
+    def test_term_end_class_reverses_changes_after_term_end(self):
+        history = change_student_class(
+            student=self.student,
+            new_class=self.class_b,
+            changed_by=self.staff_a,
+            change_type=StudentClassHistory.ChangeType.PROMOTION,
+        )
+
+        self.set_history_timestamp(
+            history,
+            datetime(2026, 11, 23, 12, 0),
+        )
+
+        result = get_student_class_at_term_end(
+            self.student,
+            self.term,
+        )
+
+        self.assertEqual(result, self.class_a)
+        
+    def test_term_end_class_keeps_changes_before_term_end(self):
+        history = change_student_class(
+            student=self.student,
+            new_class=self.class_b,
+            changed_by=self.staff_a,
+            change_type=StudentClassHistory.ChangeType.PROMOTION,
+        )
+
+        self.set_history_timestamp(
+            history,
+            datetime(2026, 11, 21, 12, 0),
+        )
+
+        result = get_student_class_at_term_end(
+            self.student,
+            self.term,
+        )
+
+        self.assertEqual(result, self.class_b)
+
+    def test_term_end_class_keeps_change_made_on_term_end_date(self):
+        history = change_student_class(
+            student=self.student,
+            new_class=self.class_b,
+            changed_by=self.staff_a,
+            change_type=StudentClassHistory.ChangeType.PROMOTION,
+        )
+
+        self.set_history_timestamp(
+            history,
+            datetime(2026, 11, 22, 12, 0),
+        )
+
+        result = get_student_class_at_term_end(
+            self.student,
+            self.term,
+        )
+
+        self.assertEqual(result, self.class_b)
+    
+    def test_term_end_class_reverses_multiple_later_changes(self):
+        first_history = change_student_class(
+            student=self.student,
+            new_class=self.class_b,
+            changed_by=self.staff_a,
+            change_type=StudentClassHistory.ChangeType.PROMOTION,
+        )
+
+        second_history = change_student_class(
+            student=self.student,
+            new_class=self.class_c,
+            changed_by=self.staff_a,
+            change_type=StudentClassHistory.ChangeType.REASSIGNMENT,
+        )
+
+        self.set_history_timestamp(
+            first_history,
+            datetime(2026, 11, 23, 10, 0),
+        )
+
+        self.set_history_timestamp(
+            second_history,
+            datetime(2026, 11, 23, 11, 0),
+        )
+
+        result = get_student_class_at_term_end(
+            self.student,
+            self.term,
+        )
+
+        self.assertEqual(result, self.class_a)
+    
+    def test_broken_class_history_chain_returns_none(self):
+        history = change_student_class(
+            student=self.student,
+            new_class=self.class_b,
+            changed_by=self.staff_a,
+            change_type=StudentClassHistory.ChangeType.PROMOTION,
+        )
+
+        self.set_history_timestamp(
+            history,
+            datetime(2026, 11, 23, 12, 0),
+        )
+
+        StudentClassHistory.objects.filter(
+            pk=history.pk
+        ).update(
+            new_class=self.class_c,
+        )
+
+        result = get_student_class_at_term_end(
+            self.student,
+            self.term,
+        )
+
+        self.assertIsNone(result)
+    
+    def test_term_ending_on_migration_date_is_unverifiable(self):
+        self.term.end_date = date(2026, 11, 20)
+        self.term.save(update_fields=["end_date"])
+
+        result = get_student_class_at_term_end(
+            self.student,
+            self.term,
+        )
+
+        self.assertIsNone(result)
+    
+    def test_term_ending_day_after_migration_is_verifiable(self):
+        self.term.end_date = date(2026, 11, 21)
+        self.term.save(update_fields=["end_date"])
+
+        result = get_student_class_at_term_end(
+            self.student,
+            self.term,
+        )
+
+        self.assertEqual(result, self.class_a)
+       
+    def test_term_without_end_date_is_unverifiable(self):
+        self.term.end_date = None
+        self.term.save(update_fields=["end_date"])
+
+        result = get_student_class_at_term_end(
+            self.student,
+            self.term,
+        )
+
+        self.assertIsNone(result)
+        
+    
+    def test_term_from_another_school_returns_none(self):
+        other_session = AcademicSession.objects.create(
+            school=self.school_b,
+            name="2026/2027",
+        )
+
+        other_term = Term.objects.create(
+            session=other_session,
+            name=Term.TermName.FIRST,
+            start_date=date(2026, 11, 1),
+            end_date=date(2026, 11, 22),
+        )
+
+        result = get_student_class_at_term_end(
+            self.student,
+            other_term,
+        )
+
+        self.assertIsNone(result)
+    
+    def test_bulk_promotion_records_history_for_each_student(self):
+        self.client.force_login(self.staff_a)
+
+        response = self.client.post(
+            reverse("promote_class"),
+            {
+                "action": "promote",
+                "from_class": self.class_a.id,
+                "to_class": self.class_b.id,
+                "class_change_reason": "End of academic session",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["count"], 2)
+
+        self.student.refresh_from_db()
+        self.second_student.refresh_from_db()
+
+        self.assertEqual(self.student.school_class, self.class_b)
+        self.assertEqual(self.second_student.school_class, self.class_b)
+
+        self.assertEqual(
+            StudentClassHistory.objects.filter(
+                student__in=[self.student, self.second_student],
+                change_type=StudentClassHistory.ChangeType.PROMOTION,
+                reason="End of academic session",
+                changed_by=self.staff_a,
+            ).count(),
+            2,
+        )
+
+    def test_graduation_does_not_create_class_history(self):
+        self.client.force_login(self.staff_a)
+
+        response = self.client.post(
+            reverse("promote_class"),
+            {
+                "action": "graduate",
+                "from_class": self.class_a.id,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["count"], 2)
+
+        for student in [self.student, self.second_student]:
+            student.refresh_from_db()
+
+            self.assertEqual(student.school_class, self.class_a)
+            self.assertEqual(student.admission_status, "GRADUATED")
+            self.assertFalse(student.is_active)
+
+        self.assertEqual(
+            StudentClassHistory.objects.filter(
+                student__in=[self.student, self.second_student]
+            ).count(),
+            0,
+        )
+    
+    def test_failed_bulk_promotion_rolls_back_entire_batch(self):
+        original_service = change_student_class
+        call_count = 0
+
+        def fail_on_second_student(**kwargs):
+            nonlocal call_count
+            call_count += 1
+
+            if call_count == 2:
+                raise ValidationError("Simulated promotion failure.")
+
+            return original_service(**kwargs)
+
+        self.client.force_login(self.staff_a)
+
+        with patch(
+            "students.views.change_student_class",
+            side_effect=fail_on_second_student,
+        ):
+            with self.assertRaises(ValidationError):
+                self.client.post(
+                    reverse("promote_class"),
+                    {
+                        "action": "promote",
+                        "from_class": self.class_a.id,
+                        "to_class": self.class_b.id,
+                        "class_change_reason": "End of academic session",
+                    },
+                )
+
+        for student in [self.student, self.second_student]:
+            student.refresh_from_db()
+
+            self.assertEqual(student.school_class, self.class_a)
+            self.assertEqual(student.admission_status, "ACTIVE")
+            self.assertTrue(student.is_active)
+
+        self.assertEqual(
+            StudentClassHistory.objects.filter(
+                student__in=[self.student, self.second_student]
+            ).count(),
+            0,
+        )
+    
+    def test_class_change_creates_history_record(self):
+        history = change_student_class(
+            student=self.student,
+            new_class=self.class_b,
+            changed_by=self.staff_a,
+            change_type=StudentClassHistory.ChangeType.PROMOTION,
+            reason="End of academic session promotion",
+        )
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(self.student.school_class, self.class_b)
+        self.assertIsNotNone(history)
+        self.assertEqual(history.previous_class, self.class_a)
+        self.assertEqual(history.new_class, self.class_b)
+        self.assertEqual(history.changed_by, self.staff_a)
+        self.assertEqual(
+            history.reason,
+            "End of academic session promotion",
+        )
+        self.assertEqual(
+            StudentClassHistory.objects.filter(
+                student=self.student
+            ).count(),
+            1,
+        )
+
+    def test_same_class_request_creates_no_history(self):
+        history = change_student_class(
+            student=self.student,
+            new_class=self.class_a,
+            changed_by=self.staff_a,
+            change_type=StudentClassHistory.ChangeType.REASSIGNMENT,
+        )
+
+        self.student.refresh_from_db()
+
+        self.assertIsNone(history)
+        self.assertEqual(self.student.school_class, self.class_a)
+        self.assertEqual(
+            StudentClassHistory.objects.filter(
+                student=self.student
+            ).count(),
+            0,
+        )
+
+    def test_cross_school_destination_is_rejected(self):
+        with self.assertRaises(ValidationError):
+            change_student_class(
+                student=self.student,
+                new_class=self.school_b_class,
+                changed_by=self.staff_a,
+                change_type=StudentClassHistory.ChangeType.REASSIGNMENT,
+            )
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(self.student.school_class, self.class_a)
+        self.assertEqual(
+            StudentClassHistory.objects.filter(
+                student=self.student
+            ).count(),
+            0,
+        )
+
+    def test_staff_cannot_change_another_schools_student(self):
+        with self.assertRaises(ValidationError):
+            change_student_class(
+                student=self.student,
+                new_class=self.class_b,
+                changed_by=self.staff_b,
+                change_type=StudentClassHistory.ChangeType.REASSIGNMENT,
+            )
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(self.student.school_class, self.class_a)
+        self.assertEqual(
+            StudentClassHistory.objects.filter(
+                student=self.student
+            ).count(),
+            0,
+        )
+
+    def test_platform_admin_can_change_student_class(self):
+        platform_admin = User.objects.create_user(
+            username="class_history_platform_admin",
+            password="testpassword123",
+            role=User.Role.PLATFORM_ADMIN,
+        )
+
+        history = change_student_class(
+            student=self.student,
+            new_class=self.class_b,
+            changed_by=platform_admin,
+            change_type=StudentClassHistory.ChangeType.CORRECTION,
+            reason="Administrative correction",
+        )
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(self.student.school_class, self.class_b)
+        self.assertIsNotNone(history)
+        self.assertEqual(history.changed_by, platform_admin)
+        
+    def test_admin_class_change_records_history(self):
+        request = RequestFactory().post("/admin/students/student/")
+        request.user = self.staff_a
+
+        student = Student.objects.get(pk=self.student.pk)
+        student.school_class = self.class_b
+
+        student_admin = StudentAdmin(Student, admin.site)
+
+        student_admin.save_model(
+            request,
+            student,
+            None,
+            change=True,
+        )
+
+        self.student.refresh_from_db()
+
+        self.assertEqual(self.student.school_class, self.class_b)
+
+        history = StudentClassHistory.objects.get(
+            student=self.student
+        )
+
+        self.assertEqual(history.previous_class, self.class_a)
+        self.assertEqual(history.new_class, self.class_b)
+        self.assertEqual(history.changed_by, self.staff_a)
+        self.assertEqual(
+            history.change_type,
+            StudentClassHistory.ChangeType.REASSIGNMENT,
+        )
+        
+    def create_performance_allocation(
+        self,
+        subject,
+        status=SubjectAllocation.Status.DRAFT,
+        term=None,
+    ):
+        return SubjectAllocation.objects.create(
+            teacher=self.teacher,
+            subject=subject,
+            school_class=self.class_a,
+            term=term or self.term,
+            status=status,
+        )
+        
+    def test_no_allocations_returns_unpublished(self):
+        result = get_student_term_performance_eligibility(
+            self.student,
+            self.term,
+        )
+
+        self.assertEqual(result["status"], "UNPUBLISHED")
+        self.assertEqual(result["school_class"], self.class_a)
+        self.assertTrue(result["reason"])
+
+
+    def test_draft_allocation_returns_unpublished(self):
+        self.create_performance_allocation(self.subject_a)
+
+        result = get_student_term_performance_eligibility(
+            self.student,
+            self.term,
+        )
+
+        self.assertEqual(result["status"], "UNPUBLISHED")
+        self.assertEqual(result["school_class"], self.class_a)
+
+
+    def test_partially_published_allocations_return_unpublished(self):
+        self.create_performance_allocation(
+            self.subject_a,
+            status=SubjectAllocation.Status.PUBLISHED,
+        )
+
+        self.create_performance_allocation(
+            self.subject_b,
+            status=SubjectAllocation.Status.DRAFT,
+        )
+
+        result = get_student_term_performance_eligibility(
+            self.student,
+            self.term,
+        )
+
+        self.assertEqual(result["status"], "UNPUBLISHED")
+        self.assertEqual(result["school_class"], self.class_a)
+
+
+    def test_fully_published_allocations_return_eligible(self):
+        self.create_performance_allocation(
+            self.subject_a,
+            status=SubjectAllocation.Status.PUBLISHED,
+        )
+
+        self.create_performance_allocation(
+            self.subject_b,
+            status=SubjectAllocation.Status.PUBLISHED,
+        )
+
+        result = get_student_term_performance_eligibility(
+            self.student,
+            self.term,
+        )
+
+        self.assertEqual(result["status"], "ELIGIBLE")
+        self.assertEqual(result["school_class"], self.class_a)
+        self.assertEqual(result["reason"], "")
+        
+    def create_two_performance_terms(self):
+        self.term.name = Term.TermName.SECOND
+        self.term.save(update_fields=["name"])
+
+        first_term = Term.objects.create(
+            session=self.session,
+            name=Term.TermName.FIRST,
+            start_date=date(2026, 10, 1),
+            end_date=date(2026, 10, 31),
+        )
+
+        # Both terms now fall after the reliable-history start date.
+        self.mock_migration_recorder.return_value.migration_qs.filter.return_value.first.return_value = (
+            SimpleNamespace(
+                applied=timezone.make_aware(
+                    datetime(2026, 9, 30, 12, 0),
+                    timezone.get_current_timezone(),
+                )
+            )
+        )
+
+        return first_term
+    
+    def create_performance_scores(self, term):
+        from scores.models import Score
+
+        Score.objects.create(
+            student=self.student,
+            subject=self.subject_a,
+            term=term,
+            ca_score=20,
+            exam_score=40,
+            recorded_by=self.teacher,
+        )
+
+        Score.objects.create(
+            student=self.student,
+            subject=self.subject_b,
+            term=term,
+            ca_score=30,
+            exam_score=50,
+            recorded_by=self.teacher,
+        )
+        
+    def create_published_performance_allocations(self, term):
+        for subject in (self.subject_a, self.subject_b):
+            self.create_performance_allocation(
+                subject,
+                status=SubjectAllocation.Status.PUBLISHED,
+                term=term,
+            )
+
+
+    def test_cumulative_performance_returns_percentage_when_all_terms_eligible(self):
+        first_term = self.create_two_performance_terms()
+
+        self.create_performance_scores(first_term)
+        self.create_performance_scores(self.term)
+
+        self.create_published_performance_allocations(first_term)
+        self.create_published_performance_allocations(self.term)
+
+        result = get_student_cumulative_performance(
+            self.student,
+            self.term,
+        )
+
+        self.assertEqual(result["status"], "ELIGIBLE")
+        self.assertEqual(result["percentage"], 70.0)
+        self.assertEqual(
+            result["relevant_terms"],
+            [first_term, self.term],
+        )
+        self.assertIsNone(result["ineligible_term"])
+        
+    
+    def test_cumulative_performance_returns_insufficient_data_when_no_scores_exist(self):
+        first_term = self.create_two_performance_terms()
+
+        # Both contributing terms are fully published, but no scores exist.
+        self.create_published_performance_allocations(first_term)
+        self.create_published_performance_allocations(self.term)
+
+        result = get_student_cumulative_performance(
+            self.student,
+            self.term,
+        )
+
+        self.assertEqual(result["status"], "INSUFFICIENT_DATA")
+        self.assertIsNone(result["percentage"])
+        self.assertEqual(
+            result["relevant_terms"],
+            [first_term, self.term],
+        )
+        self.assertIsNone(result["ineligible_term"])
+        self.assertIn("No recorded scores", result["reason"])
+
+
+    def test_cumulative_performance_is_withheld_when_earlier_term_is_unpublished(self):
+        first_term = self.create_two_performance_terms()
+
+        self.create_performance_scores(first_term)
+        self.create_performance_scores(self.term)
+
+        self.create_performance_allocation(
+            self.subject_a,
+            term=first_term,
+        )
+        self.create_performance_allocation(
+            self.subject_b,
+            status=SubjectAllocation.Status.PUBLISHED,
+            term=first_term,
+        )
+
+        self.create_published_performance_allocations(self.term)
+
+        result = get_student_cumulative_performance(
+            self.student,
+            self.term,
+        )
+
+        self.assertEqual(result["status"], "UNPUBLISHED")
+        self.assertIsNone(result["percentage"])
+        self.assertEqual(result["ineligible_term"], first_term)
+
+
+    def test_cumulative_performance_is_withheld_when_earlier_term_is_unverifiable(self):
+        first_term = self.create_two_performance_terms()
+
+        # The migration date is after the first term ended.
+        self.mock_migration_recorder.return_value.migration_qs.filter.return_value.first.return_value = (
+            SimpleNamespace(
+                applied=timezone.make_aware(
+                    datetime(2026, 10, 31, 12, 0),
+                    timezone.get_current_timezone(),
+                )
+            )
+        )
+
+        self.create_performance_scores(first_term)
+        self.create_performance_scores(self.term)
+
+        self.create_published_performance_allocations(first_term)
+        self.create_published_performance_allocations(self.term)
+
+        result = get_student_cumulative_performance(
+            self.student,
+            self.term,
+        )
+
+        self.assertEqual(result["status"], "UNVERIFIABLE")
+        self.assertIsNone(result["percentage"])
+        self.assertEqual(result["ineligible_term"], first_term)
+
+
+    def test_cumulative_performance_is_withheld_when_target_term_is_unpublished(self):
+        first_term = self.create_two_performance_terms()
+
+        self.create_performance_scores(first_term)
+        self.create_performance_scores(self.term)
+
+        self.create_published_performance_allocations(first_term)
+
+        self.create_performance_allocation(
+            self.subject_a,
+            term=self.term,
+        )
+        self.create_performance_allocation(
+            self.subject_b,
+            status=SubjectAllocation.Status.PUBLISHED,
+            term=self.term,
+        )
+
+        result = get_student_cumulative_performance(
+            self.student,
+            self.term,
+        )
+
+        self.assertEqual(result["status"], "UNPUBLISHED")
+        self.assertIsNone(result["percentage"])
+        self.assertEqual(result["ineligible_term"], self.term)
+        
+    def test_cumulative_performance_is_withheld_when_target_term_is_unverifiable(self):
+        first_term = self.create_two_performance_terms()
+
+        # The earlier term is verifiable, but the target term has no end date.
+        self.term.end_date = None
+        self.term.save(update_fields=["end_date"])
+
+        self.create_performance_scores(first_term)
+        self.create_performance_scores(self.term)
+
+        self.create_published_performance_allocations(first_term)
+        self.create_published_performance_allocations(self.term)
+
+        result = get_student_cumulative_performance(
+            self.student,
+            self.term,
+        )
+
+        self.assertEqual(result["status"], "UNVERIFIABLE")
+        self.assertIsNone(result["percentage"])
+        self.assertEqual(result["ineligible_term"], self.term)

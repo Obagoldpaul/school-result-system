@@ -16,6 +16,11 @@ from .models import (
     TimetableEntry,
 )
 
+from academics.utils import (
+    sort_terms_chronologically,
+    sort_sessions_chronologically,
+)
+
 
 class TimetableForm(forms.ModelForm):
     session = forms.ModelChoiceField(
@@ -74,19 +79,31 @@ class TimetableForm(forms.ModelForm):
         if school is None:
             return
 
-        self.fields["session"].queryset = (
-            AcademicSession.objects.filter(
-                school=school,
-            )
-            .order_by("-name")
+        sessions = AcademicSession.objects.filter(
+            school=school,
         )
 
-        self.fields["term"].queryset = Term.objects.filter(
+        self.fields["session"].queryset = sessions
+        self.fields["session"].choices = [
+            ("", self.fields["session"].empty_label),
+            *[
+                (session.pk, str(session))
+                for session in sort_sessions_chronologically(sessions)
+            ],
+        ]
+
+        terms = Term.objects.filter(
             session__school=school,
-        ).select_related("session").order_by(
-            "-session__name",
-            "name",
-        )
+        ).select_related("session")
+
+        self.fields["term"].queryset = terms
+        self.fields["term"].choices = [
+            ("", self.fields["term"].empty_label),
+            *[
+                (term.pk, str(term))
+                for term in sort_terms_chronologically(terms)
+            ],
+        ]
 
     def clean_session(self):
         session = self.cleaned_data.get("session")

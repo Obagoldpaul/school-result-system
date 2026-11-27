@@ -345,6 +345,47 @@ Student Profile
 
 </div>
 
+<div class="container-fluid mt-4">
+    <div class="card shadow">
+        <div class="card-header">
+            <h4 class="mb-0">Class History</h4>
+        </div>
+
+        <div class="card-body">
+            {% if class_history %}
+                <div class="table-responsive">
+                    <table class="table table-striped">
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>Previous Class</th>
+                                <th>New Class</th>
+                                <th>Change Type</th>
+                                <th>Changed By</th>
+                                <th>Reason</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for entry in class_history %}
+                                <tr>
+                                    <td>{{ entry.changed_at|date:"d M Y, H:i" }}</td>
+                                    <td>{{ entry.previous_class.name }}</td>
+                                    <td>{{ entry.new_class.name }}</td>
+                                    <td>{{ entry.get_change_type_display }}</td>
+                                    <td>{{ entry.changed_by|default:"System" }}</td>
+                                    <td>{{ entry.reason|default:"—" }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <p class="mb-0 text-muted">No class changes have been recorded yet.</p>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
 <style>
     @media print {
 

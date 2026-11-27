@@ -262,6 +262,71 @@ class BillingConsistencyTests(TestCase):
         self.assertEqual(response.context["account_arrears"], Decimal("140.00"))
         self.assertContains(response, "2025/2026")
         self.assertContains(response, "140.00")
+    
+    def test_account_statement_orders_sessions_and_terms_by_actual_dates(self):
+        # Create sessions in an order that conflicts with their dates
+        # and names, so the test verifies actual chronological ordering.
+        earlier_session = AcademicSession.objects.create(
+            school=self.school,
+            name="2027/2028",
+        )
+        later_session = AcademicSession.objects.create(
+            school=self.school,
+            name="2025/2026",
+        )
+
+        # Deliberately make the SECOND term earlier than the FIRST term.
+        first_term = Term.objects.create(
+            session=earlier_session,
+            name=Term.TermName.FIRST,
+            start_date=date(2025, 1, 1),
+            end_date=date(2025, 3, 31),
+        )
+        second_term = Term.objects.create(
+            session=earlier_session,
+            name=Term.TermName.SECOND,
+            start_date=date(2024, 9, 1),
+            end_date=date(2024, 12, 15),
+        )
+
+        later_term = Term.objects.create(
+            session=later_session,
+            name=Term.TermName.FIRST,
+            start_date=date(2026, 1, 1),
+            end_date=date(2026, 3, 31),
+        )
+
+        for term in (first_term, second_term, later_term):
+            FeeAssignment.objects.create(
+                fee_category=self.category,
+                term=term,
+                school_class=self.school_class,
+                amount=Decimal("50.00"),
+            )
+
+        response = self.client.get(
+            reverse("student_account_statement", args=[self.student.id])
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        statement_sessions = response.context["statement_sessions"]
+
+        # Complete-date sessions come first, ordered by actual dates.
+        self.assertEqual(
+            [row["session"] for row in statement_sessions],
+            [earlier_session, later_session, self.term.session],
+        )
+
+        # Terms within a session are also ordered by actual dates.
+        self.assertEqual(
+            [
+                row["term"]
+                for row in statement_sessions[0]["terms"]
+            ],
+            [second_term, first_term],
+        )
+    
 
     def test_students_owing_includes_prior_term_arrears_after_selected_term_is_paid(self):
         prior_session = AcademicSession.objects.create(

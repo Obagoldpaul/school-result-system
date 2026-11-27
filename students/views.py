@@ -5,7 +5,9 @@ from .forms import StudentRegistrationForm, SchoolClassForm
 from .models import Student, SchoolClass, Department
 from accounts.decorators import staff_required, management_required
 from accounts.permissions import school_permission_required
-from django.db import models
+from django.db import models, transaction
+from students.models import StudentClassHistory
+from students.services import change_student_class
 from subjects.models import Subject
 from django.core.mail import EmailMessage, send_mail
 from django.db.models.functions import Lower
@@ -616,6 +618,7 @@ def toggle_class_status(request, class_id):
 
 @school_permission_required("students.change")
 @login_required
+@transaction.atomic
 def edit_student(request, student_id):
     student = get_object_or_404(
         Student,
@@ -649,7 +652,7 @@ def edit_student(request, student_id):
             school=request.user.school,
         )
 
-        student.school_class = school_class
+        
 
         department_id = request.POST.get('department')
 
@@ -774,6 +777,14 @@ def edit_student(request, student_id):
             student.passport = optimize_image(request.FILES['passport'])
             
         student.save()
+        
+        change_student_class(
+            student=student,
+            new_class=school_class,
+            changed_by=request.user,
+            change_type=StudentClassHistory.ChangeType.REASSIGNMENT,
+            reason=request.POST.get("class_change_reason", ""),
+        )
 
         # -------------------------
         # ELECTIVE SUBJECTS
@@ -824,6 +835,7 @@ def edit_student(request, student_id):
     
 @school_permission_required("classes.promote")
 @login_required
+@transaction.atomic
 def promote_class(request):
 
     classes = SchoolClass.objects.filter(
@@ -861,11 +873,34 @@ def promote_class(request):
 
             if from_class_id and to_class_id and from_class_id != to_class_id:
 
-                count = students.update(
-                    school_class=to_class,
-                    admission_status="ACTIVE",
-                    is_active=True
-                )
+                count = 0
+
+                for student in students.select_for_update().select_related(
+                    "user",
+                    "school_class",
+                ):
+
+                    change_student_class(
+                        student=student,
+                        new_class=to_class,
+                        changed_by=request.user,
+                        change_type=StudentClassHistory.ChangeType.PROMOTION,
+                        reason=request.POST.get(
+                            "class_change_reason",
+                            "",
+                        ),
+                    )
+
+                    student.admission_status = "ACTIVE"
+                    student.is_active = True
+                    student.save(
+                        update_fields=[
+                            "admission_status",
+                            "is_active",
+                        ]
+                    )
+
+                    count += 1
 
                 return render(
                     request,
@@ -919,11 +954,18 @@ def student_profile(request, student_id):
         user__school=request.user.school,
     )
 
+    class_history = student.class_history.select_related(
+        "previous_class",
+        "new_class",
+        "changed_by",
+    )
+
     return render(
         request,
         "students/student_profile.html",
         {
             "student": student,
+            "class_history": class_history,
         },
     )
     
