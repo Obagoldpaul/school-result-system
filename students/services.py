@@ -6,8 +6,7 @@ from students.models import Student, StudentClassHistory, SchoolClass
 
 from datetime import datetime, time
 
-from django.db import connections
-from django.db.migrations.recorder import MigrationRecorder
+
 from django.utils import timezone
 
 def get_student_class_at_term_end(student, term):
@@ -16,16 +15,12 @@ def get_student_class_at_term_end(student, term):
 
     Returns the SchoolClass if the historical placement can be
     established reliably; otherwise returns None.
-
-    Class history is only considered reliable from the calendar
-    day after the StudentClassHistory migration was applied.
     """
 
     if not student.pk or not term.pk or not term.end_date:
         return None
 
     db_alias = student._state.db or "default"
-    db_connection = connections[db_alias]
 
     locked_student = (
         Student.objects.using(db_alias)
@@ -47,29 +42,7 @@ def get_student_class_at_term_end(student, term):
     ):
         return None
 
-    migration = (
-        MigrationRecorder(db_connection)
-        .migration_qs
-        .filter(
-            app="students",
-            name="0015_studentclasshistory",
-        )
-        .first()
-    )
-
-    if not migration:
-        return None
-
     current_timezone = timezone.get_current_timezone()
-    tracking_start_date = timezone.localtime(
-        migration.applied,
-        current_timezone,
-    ).date()
-
-    # Exclude the migration application date because earlier
-    # class changes on that date may not have been recorded.
-    if term.end_date <= tracking_start_date:
-        return None
 
     term_end = timezone.make_aware(
         datetime.combine(term.end_date, time.max),

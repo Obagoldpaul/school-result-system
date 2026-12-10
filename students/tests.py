@@ -39,12 +39,12 @@ from PIL import Image
 from django.core.files.uploadedfile import SimpleUploadedFile
 
 from datetime import date, datetime
-from types import SimpleNamespace
+
 
 from academics.models import AcademicSession, Term
 
 from allocations.models import SubjectAllocation
-from subjects.models import Subject
+from subjects.models import Subject, ClassSubject
 from teachers.models import Teacher
 
 
@@ -1167,6 +1167,16 @@ class StudentClassChangeServiceTests(TestCase):
             code="CHSA-ENG",
         )
         
+        ClassSubject.objects.create(
+            school_class=self.class_a,
+            subject=self.subject_a,
+        )
+
+        ClassSubject.objects.create(
+            school_class=self.class_a,
+            subject=self.subject_b,
+        )
+        
         self.session = AcademicSession.objects.create(
             school=self.school_a,
             name="2026/2027",
@@ -1179,22 +1189,7 @@ class StudentClassChangeServiceTests(TestCase):
             end_date=date(2026, 11, 22),
         )
 
-        self.migration_recorder_patcher = patch(
-            "students.services.MigrationRecorder"
-        )
-        self.mock_migration_recorder = (
-            self.migration_recorder_patcher.start()
-        )
-        self.addCleanup(self.migration_recorder_patcher.stop)
-
-        self.mock_migration_recorder.return_value.migration_qs.filter.return_value.first.return_value = (
-            SimpleNamespace(
-                applied=timezone.make_aware(
-                    datetime(2026, 11, 20, 12, 0),
-                    timezone.get_current_timezone(),
-                )
-            )
-        )
+        
         
         
     def set_history_timestamp(self, history, timestamp):
@@ -1333,19 +1328,8 @@ class StudentClassChangeServiceTests(TestCase):
 
         self.assertIsNone(result)
     
-    def test_term_ending_on_migration_date_is_unverifiable(self):
-        self.term.end_date = date(2026, 11, 20)
-        self.term.save(update_fields=["end_date"])
-
-        result = get_student_class_at_term_end(
-            self.student,
-            self.term,
-        )
-
-        self.assertIsNone(result)
-    
-    def test_term_ending_day_after_migration_is_verifiable(self):
-        self.term.end_date = date(2026, 11, 21)
+    def test_earlier_term_is_verifiable_without_migration_date(self):
+        self.term.end_date = date(2026, 10, 31)
         self.term.save(update_fields=["end_date"])
 
         result = get_student_class_at_term_end(
@@ -1716,16 +1700,6 @@ class StudentClassChangeServiceTests(TestCase):
             end_date=date(2026, 10, 31),
         )
 
-        # Both terms now fall after the reliable-history start date.
-        self.mock_migration_recorder.return_value.migration_qs.filter.return_value.first.return_value = (
-            SimpleNamespace(
-                applied=timezone.make_aware(
-                    datetime(2026, 9, 30, 12, 0),
-                    timezone.get_current_timezone(),
-                )
-            )
-        )
-
         return first_term
     
     def create_performance_scores(self, term):
@@ -1833,16 +1807,8 @@ class StudentClassChangeServiceTests(TestCase):
 
     def test_cumulative_performance_is_withheld_when_earlier_term_is_unverifiable(self):
         first_term = self.create_two_performance_terms()
-
-        # The migration date is after the first term ended.
-        self.mock_migration_recorder.return_value.migration_qs.filter.return_value.first.return_value = (
-            SimpleNamespace(
-                applied=timezone.make_aware(
-                    datetime(2026, 10, 31, 12, 0),
-                    timezone.get_current_timezone(),
-                )
-            )
-        )
+        first_term.end_date = None
+        first_term.save(update_fields=["end_date"])
 
         self.create_performance_scores(first_term)
         self.create_performance_scores(self.term)

@@ -51,19 +51,33 @@ def get_class_results(school_class, term):
 
 def get_report_card_rows(student, term):
     """
-    Returns subject rows for a report card, combining parent/sub-subjects
-    into a single averaged row where applicable.
+    Returns report-card rows for subjects currently assigned
+    to the student's class for the relevant term.
+    Parent/child subjects are combined where applicable.
     """
     if student.school_class.school_id != term.session.school_id:
         return []
+
+    from students.services import get_student_class_at_term_end
+    from subjects.models import ClassSubject
     from .models import Score
+
+    historical_class = get_student_class_at_term_end(student, term)
+
+    if historical_class is None:
+        return []
+
+    assigned_subject_ids = ClassSubject.objects.filter(
+        school_class=historical_class,
+    ).values_list("subject_id", flat=True)
 
     all_scores = Score.objects.filter(
         student=student,
-        term=term
+        term=term,
+        subject_id__in=assigned_subject_ids,
     ).select_related(
-        'subject',
-        'subject__parent'
+        "subject",
+        "subject__parent",
     )
 
     standalone_rows = []
@@ -75,42 +89,40 @@ def get_report_card_rows(student, term):
         if subject.parent:
             parent_groups.setdefault(
                 subject.parent,
-                []
+                [],
             ).append(score)
-
         else:
             standalone_rows.append({
-                'subject_name': subject.name,
-                'code': subject.code,
-                'ca_score': score.ca_score,
-                'exam_score': score.exam_score,
-                'total_score': score.total_score,
-                'grade': score.grade,
+                "subject_name": subject.name,
+                "code": subject.code,
+                "ca_score": score.ca_score,
+                "exam_score": score.exam_score,
+                "total_score": score.total_score,
+                "grade": score.grade,
             })
 
     combined_rows = []
 
     for parent_subject, child_scores in parent_groups.items():
-
         count = len(child_scores)
 
         avg_ca = sum(
-            s.ca_score for s in child_scores
+            score.ca_score for score in child_scores
         ) / count
 
         avg_exam = sum(
-            s.exam_score for s in child_scores
+            score.exam_score for score in child_scores
         ) / count
 
         avg_total = avg_ca + avg_exam
 
         combined_rows.append({
-            'subject_name': parent_subject.name,
-            'code': parent_subject.code,
-            'ca_score': round(avg_ca, 2),
-            'exam_score': round(avg_exam, 2),
-            'total_score': round(avg_total, 2),
-            'grade': _grade_from_total(avg_total),
+            "subject_name": parent_subject.name,
+            "code": parent_subject.code,
+            "ca_score": round(avg_ca, 2),
+            "exam_score": round(avg_exam, 2),
+            "total_score": round(avg_total, 2),
+            "grade": _grade_from_total(avg_total),
         })
 
     return standalone_rows + combined_rows

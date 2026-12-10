@@ -1139,36 +1139,62 @@ class ReportCardCalculationTests(ScorePermissionTestMixin, TestCase):
             school=self.school,
             name="2026/2027",
         )
+        
         self.first_term = Term.objects.create(
             session=self.session,
             name=Term.TermName.FIRST,
+            start_date=date(2026, 1, 5),
+            end_date=date(2026, 3, 27),
         )
+
         self.second_term = Term.objects.create(
             session=self.session,
             name=Term.TermName.SECOND,
+            start_date=date(2026, 4, 20),
+            end_date=date(2026, 7, 10),
         )
 
-        self.parent_subject = self.create_subject(
-            self.school,
-            "Basic Science",
-            "BS",
+        self.parent_subject = Subject.objects.create(
+            school=self.school,
+            name="Basic Science",
+            code="BS",
+            level=Subject.SubjectLevel.PRIMARY,
         )
+
         self.child_one = Subject.objects.create(
             school=self.school,
             name="Basic Science - Biology",
             code="BS-BIO",
             parent=self.parent_subject,
+            level=Subject.SubjectLevel.PRIMARY,
         )
+
         self.child_two = Subject.objects.create(
             school=self.school,
             name="Basic Science - Chemistry",
             code="BS-CHEM",
             parent=self.parent_subject,
+            level=Subject.SubjectLevel.PRIMARY,
         )
-        self.maths = self.create_subject(
-            self.school,
-            "Mathematics",
-            "MATH",
+
+        self.maths = Subject.objects.create(
+            school=self.school,
+            name="Mathematics",
+            code="MATH",
+            level=Subject.SubjectLevel.PRIMARY,
+        )
+        
+        ClassSubject.objects.create(
+            school_class=self.school_class,
+            subject=self.child_one,
+        )
+        ClassSubject.objects.create(
+            school_class=self.school_class,
+            subject=self.child_two,
+        )
+        ClassSubject.objects.create(
+            school_class=self.school_class,
+            subject=self.maths,
         )
 
     def add_score(self, subject, term, ca_score, exam_score):
@@ -1181,6 +1207,38 @@ class ReportCardCalculationTests(ScorePermissionTestMixin, TestCase):
             recorded_by=self.teacher,
         )
 
+    def test_unassigned_subject_scores_are_excluded_from_report_card(self):
+        self.add_score(self.child_one, self.first_term, 10, 40)
+        self.add_score(self.child_two, self.first_term, 20, 60)
+        self.add_score(self.maths, self.first_term, 20, 60)
+
+        # Remove the Basic Science child-subject assignments.
+        ClassSubject.objects.filter(
+            school_class=self.school_class,
+            subject__in=[self.child_one, self.child_two],
+        ).delete()
+
+        # Existing scores remain stored but must not appear.
+        from scores.reports import get_report_card_rows
+
+        rows = get_report_card_rows(
+            self.student,
+            self.first_term,
+        )
+
+        self.assertEqual(
+            [row["subject_name"] for row in rows],
+            ["Mathematics"],
+        )
+
+        self.assertTrue(
+            Score.objects.filter(
+                student=self.student,
+                term=self.first_term,
+                subject__in=[self.child_one, self.child_two],
+            ).exists()
+        )
+        
     def test_report_card_combines_child_subjects_into_one_parent_row(self):
         self.add_score(self.child_one, self.first_term, 10, 40)
         self.add_score(self.child_two, self.first_term, 20, 60)
