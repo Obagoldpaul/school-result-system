@@ -652,6 +652,100 @@ class BillingConsistencyTests(TestCase):
         )
         self.assertEqual(summary["collection_rate"], Decimal("22.22"))
 
+    def test_billing_summary_recorded_payment_owing_mode_preserves_outstanding(self):
+        Payment.objects.create(
+            student=self.student,
+            term=self.term,
+            amount=Decimal("100.00"),
+            recorded_by=self.bursar,
+        )
+
+        default_summary = get_current_term_billing_summary(
+            [self.student],
+            self.term,
+        )
+
+        billing_summary = get_current_term_billing_summary(
+            [self.student],
+            self.term,
+            count_owing_by_recorded_payments=True,
+        )
+
+        # Default behaviour remains allocation-based.
+        self.assertEqual(default_summary["students_owing"], 1)
+
+        # Billing-page behaviour uses recorded payments.
+        self.assertEqual(billing_summary["students_owing"], 0)
+
+        # Neither calculation treats an unallocated payment
+        # as an allocation against the student's fee.
+        self.assertEqual(
+            default_summary["outstanding"],
+            Decimal("100.00"),
+        )
+        self.assertEqual(
+            billing_summary["outstanding"],
+            Decimal("100.00"),
+        )
+    
+    def test_billing_dashboard_includes_inactive_student_payments(self):
+        inactive_user = User.objects.create_user(
+            username="inactive-student",
+            school=self.school,
+            role=User.Role.STUDENT,
+        )
+
+        inactive_student = Student.objects.create(
+            user=inactive_user,
+            school_class=self.school_class,
+            admission_number="SCH1-004",
+            is_active=False,
+        )
+
+        # Active student's payment is unallocated.
+        Payment.objects.create(
+            student=self.student,
+            term=self.term,
+            amount=Decimal("100.00"),
+            recorded_by=self.bursar,
+        )
+
+        # Inactive student's payment must still count towards
+        # the school-wide collection total.
+        Payment.objects.create(
+            student=inactive_student,
+            term=self.term,
+            amount=Decimal("25.00"),
+            recorded_by=self.bursar,
+        )
+
+        response = self.client.get(
+            reverse("billing_dashboard")
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            response.context["current_term_collected"],
+            Decimal("125.00"),
+        )
+        self.assertEqual(
+            response.context["expected_revenue"],
+            Decimal("100.00"),
+        )
+        self.assertEqual(
+            response.context["outstanding"],
+            Decimal("100.00"),
+        )
+        self.assertEqual(
+            response.context["students_owing"],
+            0,
+        )
+        self.assertEqual(
+            response.context["collection_rate"],
+            125.00,
+        )
+    
     def test_billing_summary_uses_a_bounded_number_of_queries(self):
         second_user = User.objects.create_user(
             username="student-three",

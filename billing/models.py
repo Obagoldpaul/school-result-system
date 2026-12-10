@@ -551,7 +551,12 @@ def get_student_fee_breakdown(student, term):
 
     return breakdown
 
-def get_current_term_billing_summary(students, term):
+def get_current_term_billing_summary(
+    students,
+    term,
+    *,
+    count_owing_by_recorded_payments=False,
+):
     """
     Calculate current-term billing totals for a set of students.
 
@@ -584,14 +589,22 @@ def get_current_term_billing_summary(students, term):
     )
     school_ids.discard(None)
 
-    total_collected = (
-        Payment.objects
-        .filter(
-            student_id__in=student_ids,
-            term=term,
+    payment_totals = {
+        row["student_id"]: row["total"]
+        for row in (
+            Payment.objects
+            .filter(
+                student_id__in=student_ids,
+                term=term,
+            )
+            .values("student_id")
+            .annotate(total=Sum("amount"))
         )
-        .aggregate(total=Sum("amount"))["total"]
-        or Decimal("0.00")
+    }
+
+    total_collected = sum(
+        payment_totals.values(),
+        Decimal("0.00"),
     )
 
     assignments = list(
@@ -714,9 +727,21 @@ def get_current_term_billing_summary(students, term):
             expected_revenue += assignment.amount
             student_balance += balance
 
-        if student_balance > 0:
-            students_owing += 1
-            outstanding += student_balance
+        if count_owing_by_recorded_payments:
+            student_paid = payment_totals.get(
+                student.id,
+                Decimal("0.00"),
+            )
+            if sum(
+                (assignment.amount for assignment in applicable.values()),
+                Decimal("0.00"),
+            ) > student_paid:
+                students_owing += 1
+        else:
+            if student_balance > 0:
+                students_owing += 1
+
+        outstanding += student_balance
 
     collection_rate = (
         (total_collected / expected_revenue) * 100

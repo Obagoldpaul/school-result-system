@@ -38,6 +38,7 @@ from .models import (
     get_fee_assignments_for_student,
     get_student_fee_breakdown,
     get_student_account_summary,
+    get_current_term_billing_summary,
 )
 from django.db.models import Sum, Count
 from django.db.models import Q
@@ -141,95 +142,30 @@ def billing_dashboard(request):
         )["total"] or 0
 
         # ---------------------------------------------------------
-        # CURRENT TERM EXPECTED REVENUE
+        # CURRENT TERM BILLING SUMMARY
         #
-        # Uses the NEW FeeAssignment system.
-        #
-        # Compulsory fees are automatically included.
-        # Optional fees are included only for students
-        # who have opted in.
+        # Uses bulk queries to calculate expected revenue,
+        # outstanding balances and students owing.
         # ---------------------------------------------------------
 
-        for student in students:
+        billing_summary = get_current_term_billing_summary(
+            students,
+            current_term,
+            count_owing_by_recorded_payments=True,
+        )
 
-            assignments = get_fee_assignments_for_student(
-                student,
-                current_term
-            )
-
-            student_expected = sum(
-                assignment.amount
-                for assignment in assignments
-            )
-
-            expected_revenue += student_expected
-
-        # --------------------------------------------------
-        # CURRENT TERM OUTSTANDING
-        #
-        # Uses the same authoritative fee breakdown as
-        # the student billing system.
-        #
-        # This deliberately uses allocated payments rather
-        # than subtracting all raw Payment amounts.
-        # --------------------------------------------------
-
-        outstanding = Decimal("0.00")
-
-        for student in students:
-
-            breakdown = get_student_fee_breakdown(
-                student,
-                current_term,
-            )
-
-            student_balance = sum(
-                (
-                    item["balance"]
-                    for item in breakdown
-                ),
-                Decimal("0.00"),
-            )
-
-            outstanding += student_balance
-
-        # ---------------------------------------------------------
-        # STUDENTS OWING
-        #
-        # A student is owing if their applicable current-term
-        # fees are greater than the payments recorded for them
-        # for the current term.
-        # ---------------------------------------------------------
-
-        for student in students:
-
-            assignments = get_fee_assignments_for_student(
-                student,
-                current_term
-            )
-
-            student_expected = sum(
-                assignment.amount
-                for assignment in assignments
-            )
-
-            student_paid = Payment.objects.filter(
-                student=student,
-                term=current_term,
-            ).aggregate(
-                total=Sum("amount")
-            )["total"] or 0
-
-            if student_expected > student_paid:
-
-                students_owing += 1
+        expected_revenue = billing_summary["expected_revenue"]
+        outstanding = billing_summary["outstanding"]
+        students_owing = billing_summary["students_owing"]
 
         # ---------------------------------------------------------
         # COLLECTION RATE
+        #
+        # Keep the school-wide collection total, including
+        # payments from inactive students.
         # ---------------------------------------------------------
 
         if expected_revenue > 0:
-
             collection_rate = (
                 current_term_collected / expected_revenue
             ) * 100
