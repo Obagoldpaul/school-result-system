@@ -17,6 +17,7 @@ from billing.models import (
     PaymentAllocation,
     get_fee_assignments_for_student,
     get_student_fee_breakdown,
+    get_current_term_billing_summary,
 )
 
 from schools.models import (
@@ -577,4 +578,160 @@ class BillingConsistencyTests(TestCase):
         self.assertNotIn(
             assignment,
             assignments,
+        )
+        
+    def test_billing_summary_preserves_totals_and_optional_fee_opt_out(self):
+        second_user = User.objects.create_user(
+            username="student-two",
+            school=self.school,
+            role=User.Role.STUDENT,
+        )
+        second_student = Student.objects.create(
+            user=second_user,
+            school_class=self.school_class,
+            admission_number="SCH1-002",
+        )
+
+        optional_category = FeeCategory.objects.create(
+            school=self.school,
+            name="Excursion Fee",
+            category_type="OPTIONAL",
+        )
+        FeeAssignment.objects.create(
+            fee_category=optional_category,
+            term=self.term,
+            school_class=self.school_class,
+            amount=Decimal("25.00"),
+        )
+
+        OptionalFeeEnrollment.objects.create(
+            fee_assignment=FeeAssignment.objects.get(
+                fee_category=optional_category,
+                term=self.term,
+            ),
+            student=self.student,
+            opted_in=False,
+        )
+
+        payment = Payment.objects.create(
+            student=self.student,
+            term=self.term,
+            amount=Decimal("40.00"),
+            recorded_by=self.bursar,
+        )
+        PaymentAllocation.objects.create(
+            payment=payment,
+            fee_category=self.category,
+            amount=Decimal("40.00"),
+        )
+
+        # Legacy/unallocated payments count as collected but do not
+        # reduce the student's category balance.
+        Payment.objects.create(
+            student=self.student,
+            term=self.term,
+            amount=Decimal("10.00"),
+            recorded_by=self.bursar,
+        )
+
+        summary = get_current_term_billing_summary(
+            [self.student, second_student],
+            self.term,
+        )
+
+        self.assertEqual(
+            summary["outstanding"],
+            Decimal("185.00"),
+        )
+        
+        self.assertEqual(summary["total_collected"], Decimal("50.00"))
+        self.assertEqual(summary["students_owing"], 2)
+        self.assertEqual(
+            summary["expected_revenue"],
+            Decimal("225.00"),
+        )
+        self.assertEqual(summary["collection_rate"], Decimal("22.22"))
+
+    def test_billing_summary_uses_a_bounded_number_of_queries(self):
+        second_user = User.objects.create_user(
+            username="student-three",
+            school=self.school,
+            role=User.Role.STUDENT,
+        )
+        second_student = Student.objects.create(
+            user=second_user,
+            school_class=self.school_class,
+            admission_number="SCH1-003",
+        )
+        
+        optional_category = FeeCategory.objects.create(
+            school=self.school,
+            name="Query Test Optional Fee",
+            category_type="OPTIONAL",
+        )
+
+        optional_assignment = FeeAssignment.objects.create(
+            fee_category=optional_category,
+            term=self.term,
+            school_class=self.school_class,
+            amount=Decimal("25.00"),
+        )
+
+        OptionalFeeEnrollment.objects.create(
+            fee_assignment=optional_assignment,
+            student=self.student,
+            opted_in=False,
+        )
+
+        students = [self.student, second_student]
+
+        with self.assertNumQueries(5):
+            summary = get_current_term_billing_summary(
+                students,
+                self.term,
+            )
+
+        self.assertEqual(summary["students_owing"], 2)
+        self.assertEqual(
+            summary["expected_revenue"],
+            Decimal("225.00"),
+        )
+
+    def test_billing_summary_returns_zero_totals_for_no_students(self):
+        summary = get_current_term_billing_summary(
+            [],
+            self.term,
+        )
+
+        self.assertEqual(
+            summary,
+            {
+                "total_collected": Decimal("0.00"),
+                "students_owing": 0,
+                "outstanding": Decimal("0.00"),
+                "expected_revenue": Decimal("0.00"),
+                "collection_rate": 0,
+            },
+        )
+        
+    def test_billing_summary_prioritizes_individual_fee_assignment(self):
+        FeeAssignment.objects.create(
+            fee_category=self.category,
+            term=self.term,
+            student=self.student,
+            amount=Decimal("150.00"),
+        )
+
+        summary = get_current_term_billing_summary(
+            [self.student],
+            self.term,
+        )
+
+        self.assertEqual(
+            summary["expected_revenue"],
+            Decimal("150.00"),
+        )
+        self.assertEqual(
+            summary["outstanding"],
+            Decimal("150.00"),
         )

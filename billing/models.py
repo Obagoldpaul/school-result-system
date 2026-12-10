@@ -4,6 +4,7 @@ from django.core.exceptions import ValidationError
 from academics.utils import get_term_order
 import datetime
 from django.db.models import Q, Sum
+from django.contrib.auth import get_user_model
 
 class FeeCategory(models.Model):
     """
@@ -554,68 +555,171 @@ def get_current_term_billing_summary(students, term):
     """
     Calculate current-term billing totals for a set of students.
 
-    Uses get_student_fee_breakdown() as the authoritative source
-    for each student's current-term charges, payments and balance.
+    Uses bulk-loaded fee assignments, optional enrollments and payment
+    allocations to avoid per-student database queries.
 
     Opening balances are intentionally excluded.
     """
 
+    students = list(students)
+
+    if not students:
+        return {
+            "total_collected": Decimal("0.00"),
+            "students_owing": 0,
+            "outstanding": Decimal("0.00"),
+            "expected_revenue": Decimal("0.00"),
+            "collection_rate": 0,
+        }
+
+    student_ids = [student.id for student in students]
+    User = get_user_model()
+
+    school_ids = set(
+        User.objects
+        .filter(
+            pk__in=[student.user_id for student in students],
+        )
+        .values_list("school_id", flat=True)
+    )
+    school_ids.discard(None)
+
     total_collected = (
         Payment.objects
         .filter(
-            student__in=students,
+            student_id__in=student_ids,
             term=term,
         )
-        .aggregate(
-            total=Sum("amount")
-        )["total"]
+        .aggregate(total=Sum("amount"))["total"]
         or Decimal("0.00")
     )
 
+    assignments = list(
+        FeeAssignment.objects
+        .filter(
+            term=term,
+            is_active=True,
+            fee_category__school_id__in=school_ids,
+        )
+        .select_related(
+            "fee_category",
+            "school_class",
+            "department",
+            "student",
+        )
+    )
+
+    optional_assignment_ids = [
+        assignment.id
+        for assignment in assignments
+        if assignment.fee_category.category_type == "OPTIONAL"
+    ]
+
+    opted_out = set(
+        OptionalFeeEnrollment.objects
+        .filter(
+            fee_assignment_id__in=optional_assignment_ids,
+            student_id__in=student_ids,
+            opted_in=False,
+        )
+        .values_list("fee_assignment_id", "student_id")
+    )
+
+    category_ids = {
+        assignment.fee_category_id
+        for assignment in assignments
+    }
+
+    allocation_totals = {
+        (row["payment__student_id"], row["fee_category_id"]): row["total"]
+        for row in (
+            PaymentAllocation.objects
+            .filter(
+                payment__student_id__in=student_ids,
+                payment__term=term,
+                fee_category_id__in=category_ids,
+            )
+            .values(
+                "payment__student_id",
+                "fee_category_id",
+            )
+            .annotate(total=Sum("amount"))
+        )
+    }
+
     students_owing = 0
     outstanding = Decimal("0.00")
-
-    for student in students:
-
-        breakdown = get_student_fee_breakdown(
-            student,
-            term,
-        )
-
-        balance = sum(
-            (
-                item["balance"]
-                for item in breakdown
-            ),
-            Decimal("0.00"),
-        )
-
-        if balance > 0:
-            students_owing += 1
-            outstanding += balance
-
     expected_revenue = Decimal("0.00")
 
     for student in students:
+        applicable = {}
 
-        breakdown = get_student_fee_breakdown(
-            student,
-            term,
-        )
+        for assignment in assignments:
 
-        expected_revenue += sum(
-            (
-                item["amount"]
-                for item in breakdown
-            ),
-            Decimal("0.00"),
-        )
+            if assignment.student_id == student.id:
+                matches_student = True
+
+            elif (
+                assignment.department_id
+                and assignment.department_id == student.department_id
+                and (
+                    not assignment.school_class_id
+                    or assignment.school_class_id == student.school_class_id
+                )
+            ):
+                matches_student = True
+
+            elif (
+                assignment.school_class_id
+                and assignment.school_class_id == student.school_class_id
+                and (
+                    not assignment.department_id
+                    or assignment.department_id == student.department_id
+                )
+            ):
+                matches_student = True
+
+            else:
+                matches_student = False
+
+            if not matches_student:
+                continue
+
+            if (
+                assignment.fee_category.category_type == "OPTIONAL"
+                and (assignment.id, student.id) in opted_out
+            ):
+                continue
+
+            if assignment.student_id == student.id:
+                applicable[assignment.fee_category_id] = assignment
+
+            elif assignment.department_id:
+                if assignment.fee_category_id not in applicable:
+                    applicable[assignment.fee_category_id] = assignment
+
+            elif assignment.fee_category_id not in applicable:
+                applicable[assignment.fee_category_id] = assignment
+
+        student_balance = Decimal("0.00")
+
+        for assignment in applicable.values():
+            paid = allocation_totals.get(
+                (student.id, assignment.fee_category_id),
+                Decimal("0.00"),
+            )
+
+            balance = max(assignment.amount - paid, Decimal("0.00"))
+
+            expected_revenue += assignment.amount
+            student_balance += balance
+
+        if student_balance > 0:
+            students_owing += 1
+            outstanding += student_balance
 
     collection_rate = (
-        (
-            total_collected
-            / expected_revenue
-        ) * 100
+        (total_collected / expected_revenue) * 100
         if expected_revenue > 0
         else 0
     )
@@ -625,10 +729,7 @@ def get_current_term_billing_summary(students, term):
         "students_owing": students_owing,
         "outstanding": outstanding,
         "expected_revenue": expected_revenue,
-        "collection_rate": round(
-            collection_rate,
-            2,
-        ),
+        "collection_rate": round(collection_rate, 2),
     }
 
 def get_student_account_summary(student):
