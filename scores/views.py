@@ -23,7 +23,7 @@ from accounts.permissions import (
     can_publish_scores,
 )
 from django.core.exceptions import PermissionDenied
-from django.db.models import F
+from django.db.models import F, Q
 
 from academics.utils import (
     sort_terms_chronologically,
@@ -49,17 +49,21 @@ def select_allocation(request):
         "school_class__classsubject__subject_id": F("subject_id"),
     }
 
-    if teacher and teacher.is_class_teacher:
-        # Class teachers see all allocations for their assigned class.
+    if teacher:
+        # Teachers see their own subject allocations.
+        teacher_scope = Q(teacher=teacher)
+
+        # Class teachers also see every subject allocation
+        # belonging to their assigned class.
+        if teacher.is_class_teacher and teacher.assigned_class_id:
+            teacher_scope |= Q(
+                school_class_id=teacher.assigned_class_id,
+            )
+
         allocations = SubjectAllocation.objects.filter(
             **allocation_filters,
-            school_class_id=teacher.assigned_class_id,
-        )
-    elif teacher:
-        # Subject teachers see only their own allocations.
-        allocations = SubjectAllocation.objects.filter(
-            **allocation_filters,
-            teacher=teacher,
+        ).filter(
+            teacher_scope,
         )
     else:
         # Management retains the school-wide allocation view.

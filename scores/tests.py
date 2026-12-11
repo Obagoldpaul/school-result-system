@@ -192,6 +192,190 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
 
     def grant(self, permission):
         self.role.permissions.add(permission)
+        
+    
+    def create_selector_allocation(
+        self,
+        school_class,
+        subject,
+        teacher,
+    ):
+        ClassSubject.objects.create(
+            school_class=school_class,
+            subject=subject,
+        )
+
+        return SubjectAllocation.objects.create(
+            teacher=teacher,
+            subject=subject,
+            school_class=school_class,
+            term=self.term1,
+        )
+
+    def get_teacher_allocation_ids(self, teacher):
+        self.grant(self.view_permission)
+
+        teacher.user.school_role = self.role
+        teacher.user.save(update_fields=["school_role"])
+        
+        ClassSubject.objects.get_or_create(
+            school_class=self.class1,
+            subject=self.subject1,
+        )
+
+        self.client.force_login(teacher.user)
+
+        response = self.client.get(reverse("select_allocation"))
+
+        self.assertEqual(response.status_code, 200)
+
+        allocation_ids = [
+            allocation.id
+            for group in response.context["grouped"]
+            for allocation in group["allocations"]
+        ]
+
+        self.client.logout()
+
+        return allocation_ids
+    
+    def test_class_teacher_sees_all_allocations_for_assigned_class(self):
+        self.subject1.level = Subject.SubjectLevel.PRIMARY
+        self.subject1.save(update_fields=["level"])
+
+        self.teacher1.is_class_teacher = True
+        self.teacher1.assigned_class = self.class1
+        self.teacher1.save(
+            update_fields=["is_class_teacher", "assigned_class"]
+        )
+
+        # Another teacher's allocation in the assigned class.
+        other_teacher = self.create_teacher(
+            self.school1,
+            "classonlyother",
+            "SCORE-T002",
+        )
+
+        subject2 = self.create_subject(
+            self.school1,
+            "English",
+            "SCORE-E001",
+        )
+        subject2.level = Subject.SubjectLevel.PRIMARY
+        subject2.save(update_fields=["level"])
+
+        class_allocation = self.create_selector_allocation(
+            self.class1,
+            subject2,
+            other_teacher,
+        )
+
+        # An allocation outside the assigned class belonging
+        # to another teacher must not appear.
+        class2 = self.create_class(self.school1, "Primary 2")
+
+        outside_allocation = self.create_selector_allocation(
+            class2,
+            subject2,
+            other_teacher,
+        )
+
+        allocation_ids = self.get_teacher_allocation_ids(self.teacher1)
+
+        self.assertCountEqual(
+            allocation_ids,
+            [self.allocation.id, class_allocation.id],
+        )
+        self.assertNotIn(outside_allocation.id, allocation_ids)
+
+    def test_subject_teacher_sees_own_allocations_across_classes(self):
+        self.subject1.level = Subject.SubjectLevel.PRIMARY
+        self.subject1.save(update_fields=["level"])
+
+        class2 = self.create_class(self.school1, "Primary 2")
+
+        subject2 = self.create_subject(
+            self.school1,
+            "English",
+            "SCORE-E002",
+        )
+        subject2.level = Subject.SubjectLevel.PRIMARY
+        subject2.save(update_fields=["level"])
+
+        own_allocation = self.create_selector_allocation(
+            class2,
+            subject2,
+            self.teacher1,
+        )
+
+        other_teacher = self.create_teacher(
+            self.school1,
+            "subjectonlyother",
+            "SCORE-T003",
+        )
+
+        other_allocation = self.create_selector_allocation(
+            self.class1,
+            subject2,
+            other_teacher,
+        )
+
+        allocation_ids = self.get_teacher_allocation_ids(self.teacher1)
+
+        self.assertCountEqual(
+            allocation_ids,
+            [self.allocation.id, own_allocation.id],
+        )
+        self.assertNotIn(other_allocation.id, allocation_ids)
+
+    def test_dual_role_teacher_sees_class_and_subject_allocations_once(self):
+        self.subject1.level = Subject.SubjectLevel.PRIMARY
+        self.subject1.save(update_fields=["level"])
+
+        self.teacher1.is_class_teacher = True
+        self.teacher1.assigned_class = self.class1
+        self.teacher1.save(
+            update_fields=["is_class_teacher", "assigned_class"]
+        )
+
+        other_teacher = self.create_teacher(
+            self.school1,
+            "dualroleother",
+            "SCORE-T004",
+        )
+
+        subject2 = self.create_subject(
+            self.school1,
+            "English",
+            "SCORE-E003",
+        )
+        subject2.level = Subject.SubjectLevel.PRIMARY
+        subject2.save(update_fields=["level"])
+
+        class_allocation = self.create_selector_allocation(
+            self.class1,
+            subject2,
+            other_teacher,
+        )
+
+        class2 = self.create_class(self.school1, "Primary 2")
+
+        subject_allocation = self.create_selector_allocation(
+            class2,
+            subject2,
+            self.teacher1,
+        )
+
+        allocation_ids = self.get_teacher_allocation_ids(self.teacher1)
+
+        expected_ids = [
+            self.allocation.id,
+            class_allocation.id,
+            subject_allocation.id,
+        ]
+
+        self.assertCountEqual(allocation_ids, expected_ids)
+        self.assertEqual(len(allocation_ids), len(set(allocation_ids)))
 
     def test_scores_view_permission_allows_select_allocation(self):
         self.grant(self.view_permission)
