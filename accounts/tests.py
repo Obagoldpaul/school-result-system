@@ -348,7 +348,10 @@ class PasswordResetEmailTests(TestCase):
     def test_reset_request_preserves_school_code_in_success_redirect(self):
         response = self.client.post(
             f"{reverse('password_reset')}?school={self.school.code}",
-            {"email": self.user.email},
+            {
+                "username": self.user.username,
+                "email": self.user.email,
+            },
         )
 
         self.assertEqual(response.status_code, 302)
@@ -384,7 +387,10 @@ class PasswordResetEmailTests(TestCase):
     def test_reset_email_uses_school_name_and_platform_domain(self):
         response = self.client.post(
             reverse("password_reset"),
-            {"email": self.user.email},
+            {
+                "username": self.user.username,
+                "email": self.user.email,
+            },
         )
 
         self.assertEqual(response.status_code, 302)
@@ -436,7 +442,10 @@ class PasswordResetEmailTests(TestCase):
 
         self.client.post(
             reverse("password_reset"),
-            {"email": user_without_school.email},
+            {
+                "username": user_without_school.username,
+                "email": user_without_school.email,
+            },
         )
 
         self.assertEqual(len(mail.outbox), 1)
@@ -459,6 +468,83 @@ class PasswordResetEmailTests(TestCase):
         )
 
         self.assertEqual(email.reply_to, [])
+        
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"
+    )
+    def test_shared_email_sends_reset_only_to_matching_username(self):
+        second_user = User.objects.create_user(
+            username="reset-second-user",
+            email=self.user.email,
+            password="ExistingPassword123!",
+            school=self.school,
+            role=User.Role.TEACHER,
+        )
+
+        response = self.client.post(
+            reverse("password_reset"),
+            {
+                "username": second_user.username,
+                "email": self.user.email,
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(
+            mail.outbox[0].to,
+            [second_user.email],
+        )
+
+        self.assertIn(
+            second_user.username,
+            mail.outbox[0].body,
+        )
+
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"
+    )
+    def test_wrong_username_sends_no_reset_email(self):
+        response = self.client.post(
+            reverse("password_reset"),
+            {
+                "username": "wrong-username",
+                "email": self.user.email,
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(len(mail.outbox), 0)
+
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"
+    )
+    def test_wrong_email_sends_no_reset_email(self):
+        response = self.client.post(
+            reverse("password_reset"),
+            {
+                "username": self.user.username,
+                "email": "wrong@example.com",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_missing_username_is_rejected(self):
+        response = self.client.post(
+            reverse("password_reset"),
+            {
+                "email": self.user.email,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["form"].errors)
+        self.assertIn(
+            "username",
+            response.context["form"].errors,
+        )
 
 class DuplicateNameCheckerTests(TestCase):
 

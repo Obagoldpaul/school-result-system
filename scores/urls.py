@@ -15,6 +15,11 @@ urlpatterns = [
     path('report/<int:student_id>/<int:term_id>/edit/', views.edit_report_extra, name='edit_report_extra'),
     path('report/<int:student_id>/<int:term_id>/pdf/', views.report_card_pdf, name='report_card_pdf'),
     path(
+        'results/<int:class_id>/<int:term_id>/report-cards.pdf',
+        views.class_report_cards_pdf,
+        name='class_report_cards_pdf',
+    ),
+    path(
         'report/<int:student_id>/<int:term_id>/teacher-remark/',
         views.edit_teacher_remark,
         name='edit_teacher_remark',

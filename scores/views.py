@@ -2,6 +2,7 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse
 from django.template.loader import get_template
+from django.urls import reverse
 from weasyprint import HTML
 
 from django.contrib import messages
@@ -618,7 +619,7 @@ def class_results(request):
     # -------------------------------------------------
     # SELECT CLASS + TERM
     # -------------------------------------------------
-
+    active_student_count = 0
     if class_id and session_id and term_id:
 
         if teacher and teacher.is_class_teacher:
@@ -652,6 +653,12 @@ def class_results(request):
             selected_class,
             selected_term,
         )
+        
+        active_student_count = Student.objects.filter(
+            school_class=selected_class,
+            user__school=school,
+            is_active=True,
+        ).count()
 
     return render(
         request,
@@ -664,6 +671,7 @@ def class_results(request):
             'selected_class': selected_class,
             'selected_session': selected_session,
             'selected_term': selected_term,
+            'active_student_count': active_student_count,
         }
     )
 
@@ -841,6 +849,98 @@ def report_card_pdf(request, student_id, term_id):
     HTML(string=html_string, base_url=request.build_absolute_uri('/')).write_pdf(response)
     return response
 
+@login_required
+@staff_required
+@school_permission_required("scores.view")
+@feature_required("ADVANCED_REPORTING")
+def class_report_cards_pdf(request, class_id, term_id):
+    school = request.user.school
+    teacher = get_teacher(request.user)
+
+    if teacher and teacher.is_class_teacher:
+        if teacher.assigned_class_id != class_id:
+            raise PermissionDenied(
+                "You can only download reports for your assigned class."
+            )
+
+    selected_class = get_object_or_404(
+        SchoolClass,
+        id=class_id,
+        school=school,
+    )
+
+    term = get_object_or_404(
+        Term,
+        id=term_id,
+        session__school=school,
+    )
+
+    students = Student.objects.filter(
+        school_class=selected_class,
+        user__school=school,
+        is_active=True,
+    ).select_related(
+        "user",
+        "school_class",
+    ).order_by(
+        "user__last_name",
+        "user__first_name",
+        "admission_number",
+    )
+
+    if not students.exists():
+        messages.warning(
+            request,
+            "There are no active students in this class."
+        )
+        return redirect(
+            f"{reverse('class_results')}?"
+            f"class={class_id}&session={term.session_id}&term={term.id}"
+        )
+
+    reports = []
+
+    for student in students:
+        services.check_report_card_access(
+            request.user,
+            student,
+            term,
+        )
+
+        context = services.build_report_card_context(student, term)
+
+        reports.append({
+            **context,
+            "student": student,
+            "term": term,
+            "extra": ReportCardExtra.objects.filter(
+                student=student,
+                term=term,
+            ).first(),
+        })
+
+    template = get_template("scores/class_report_cards_pdf.html")
+
+    html_string = template.render(
+        {
+            "reports": reports,
+            "bulk_mode": True,
+        },
+        request=request,
+    )
+
+    response = HttpResponse(content_type="application/pdf")
+    response["Content-Disposition"] = (
+        f'attachment; filename="class_{selected_class.id}_'
+        f'term_{term.id}_report_cards.pdf"'
+    )
+
+    HTML(
+        string=html_string,
+        base_url=request.build_absolute_uri("/"),
+    ).write_pdf(response)
+
+    return response
 
 @login_required
 def select_report_term(request, student_id):

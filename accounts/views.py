@@ -1,5 +1,6 @@
 from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect
+from django import forms
 
 from schools.models import School, PlatformSettings
 from academics.models import SchoolSettings
@@ -522,13 +523,32 @@ class SetPasswordView(PasswordResetConfirmView):
         return response
 
 class PlatformPasswordResetForm(PasswordResetForm):
-    """
-    Password reset form for Paul SchoolHub.
+    username = forms.CharField(
+        label="Username",
+        max_length=150,
+        widget=forms.TextInput(attrs={
+            "autocomplete": "username",
+        }),
+    )
 
+    def get_users(self, email):
+        """
+        Return only the active account matching both username and email.
+        """
+        username = self.cleaned_data.get("username", "").strip()
+        UserModel = get_user_model()
 
-    Reset links always use the platform domain, regardless
-    of the school domain from which the request originated.
-    """
+        matching_users = UserModel._default_manager.filter(
+            username__iexact=username,
+            email__iexact=email,
+            is_active=True,
+        )
+
+        return (
+            user
+            for user in matching_users
+            if user.has_usable_password()
+        )
 
     def save(self, **kwargs):
         kwargs["domain_override"] = "paulschoolhub.com.ng"
@@ -537,7 +557,6 @@ class PlatformPasswordResetForm(PasswordResetForm):
             "from_email",
             "Paul SchoolHub <noreply@paulschoolhub.com.ng>",
         )
-
         return super().save(**kwargs)
 
     def send_mail(
@@ -551,17 +570,9 @@ class PlatformPasswordResetForm(PasswordResetForm):
     ):
         user = context["user"]
         school = getattr(user, "school", None)
-
-        subject = loader.render_to_string(
-            subject_template_name,
-            context,
-        )
+        subject = loader.render_to_string(subject_template_name, context)
         subject = "".join(subject.splitlines())
-
-        body = loader.render_to_string(
-            email_template_name,
-            context,
-        )
+        body = loader.render_to_string(email_template_name, context)
 
         if school:
             sender_name = f"{school.name} via Paul SchoolHub"
@@ -588,16 +599,12 @@ class PlatformPasswordResetForm(PasswordResetForm):
                 html_email_template_name,
                 context,
             )
-            email_message.attach_alternative(
-                html_email,
-                "text/html",
-            )
+            email_message.attach_alternative(html_email, "text/html")
 
         try:
             email_message.send()
         except Exception:
             import logging
-
             logging.getLogger(__name__).exception(
                 "Failed to send password reset email to user %s",
                 user.pk,

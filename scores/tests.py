@@ -5,12 +5,14 @@ from .services import get_students_for_allocation
 from .models import Score
 from academics.models import SchoolSettings
 from datetime import date
+from unittest.mock import patch
 
 from accounts.models import User
 from schools.models import (
     School,
     SchoolRole,
     Permission,
+    Feature,
     SubscriptionPackage,
     SchoolSubscription,
 )
@@ -105,6 +107,18 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
         self.package = SubscriptionPackage.objects.get(
             name=SubscriptionPackage.PackageType.BASIC,
         )
+        
+        self.advanced_reporting_feature, _ = Feature.objects.get_or_create(
+            code="ADVANCED_REPORTING",
+            defaults={
+                "name": "Advanced Reporting",
+                "description": "Advanced report generation and exports.",
+                "is_active": True,
+            },
+        )
+
+        # Keep the default fixture without this entitlement.
+        self.package.features.remove(self.advanced_reporting_feature)
 
         SchoolSubscription.objects.create(
             school=self.school1,
@@ -1088,8 +1102,288 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
             SubjectAllocation.Status.PUBLISHED,
         )
         
-    
+    @patch("scores.views.HTML")
+    @patch("scores.views.get_template")
+    @patch("scores.views.services.build_report_card_context")
+    @patch("scores.views.services.check_report_card_access")
+    def test_bulk_report_cards_pdf_includes_all_active_students(
+        self,
+        mock_check_access,
+        mock_build_context,
+        mock_get_template,
+        mock_html,
+    ):
+        self.grant(self.view_permission)
+        self.package.features.add(self.advanced_reporting_feature)
+
+        student_users = [
+            self.create_user(
+                self.school1,
+                "bulk_student_one",
+                User.Role.STUDENT,
+            ),
+            self.create_user(
+                self.school1,
+                "bulk_student_two",
+                User.Role.STUDENT,
+            ),
+        ]
+
+        students = [
+            Student.objects.create(
+                user=student_users[0],
+                school_class=self.class1,
+                admission_number="BULK001",
+            ),
+            Student.objects.create(
+                user=student_users[1],
+                school_class=self.class1,
+                admission_number="BULK002",
+            ),
+        ]
+
+        # This student must not appear in the combined PDF.
+        inactive_user = self.create_user(
+            self.school1,
+            "bulk_inactive_student",
+            User.Role.STUDENT,
+        )
+
+        Student.objects.create(
+            user=inactive_user,
+            school_class=self.class1,
+            admission_number="BULK003",
+            is_active=False,
+        )
+
+        mock_build_context.return_value = {}
+
+        mock_template = mock_get_template.return_value
+        mock_template.render.return_value = "<html>Combined reports</html>"
+
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse(
+                "class_report_cards_pdf",
+                kwargs={
+                    "class_id": self.class1.id,
+                    "term_id": self.term1.id,
+                },
+            )
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertIn(
+            f'class_{self.class1.id}_term_{self.term1.id}_report_cards.pdf',
+            response["Content-Disposition"],
+        )
+
+        mock_check_access.assert_any_call(
+            self.user,
+            students[0],
+            self.term1,
+        )
+        mock_check_access.assert_any_call(
+            self.user,
+            students[1],
+            self.term1,
+        )
+
+        self.assertEqual(mock_build_context.call_count, 2)
+
+        rendered_context = mock_template.render.call_args.args[0]
+        report_students = [
+            report["student"]
+            for report in rendered_context["reports"]
+        ]
+
+        self.assertEqual(
+            {student.id for student in report_students},
+            {student.id for student in students},
+        )
+
+        self.assertTrue(rendered_context["bulk_mode"])
+        mock_html.return_value.write_pdf.assert_called_once()
         
+    def test_bulk_report_cards_pdf_requires_scores_view_permission(self):
+        self.package.features.add(self.advanced_reporting_feature)
+
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse(
+                "class_report_cards_pdf",
+                kwargs={
+                    "class_id": self.class1.id,
+                    "term_id": self.term1.id,
+                },
+            )
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+
+    def test_bulk_report_cards_pdf_requires_advanced_reporting_feature(self):
+        self.grant(self.view_permission)
+
+        # ADVANCED_REPORTING remains disabled in the default fixture.
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse(
+                "class_report_cards_pdf",
+                kwargs={
+                    "class_id": self.class1.id,
+                    "term_id": self.term1.id,
+                },
+            )
+        )
+
+        self.assertEqual(response.status_code, 403)
+        
+    def test_bulk_report_cards_pdf_rejects_foreign_school_class_and_term(self):
+        self.grant(self.view_permission)
+        self.package.features.add(self.advanced_reporting_feature)
+
+        foreign_class = self.create_class(
+            self.school2,
+            "Primary 1",
+        )
+        foreign_term = self.create_term(self.school2)
+
+        self.client.force_login(self.user)
+
+        # A class belonging to another school must not be accessible.
+        response = self.client.get(
+            reverse(
+                "class_report_cards_pdf",
+                kwargs={
+                    "class_id": foreign_class.id,
+                    "term_id": self.term1.id,
+                },
+            )
+        )
+        self.assertEqual(response.status_code, 404)
+
+        # A term belonging to another school must not be accessible.
+        response = self.client.get(
+            reverse(
+                "class_report_cards_pdf",
+                kwargs={
+                    "class_id": self.class1.id,
+                    "term_id": foreign_term.id,
+                },
+            )
+        )
+        self.assertEqual(response.status_code, 404)
+    
+    def test_bulk_report_cards_pdf_restricts_class_teacher_to_assigned_class(self):
+        self.grant(self.view_permission)
+        self.package.features.add(self.advanced_reporting_feature)
+
+        other_class = self.create_class(
+            self.school1,
+            "Primary 2",
+        )
+
+        self.teacher1.is_class_teacher = True
+        self.teacher1.assigned_class = other_class
+        self.teacher1.save(
+            update_fields=["is_class_teacher", "assigned_class"]
+        )
+
+        self.teacher1.user.school_role = self.role
+        self.teacher1.user.save(update_fields=["school_role"])
+
+        self.client.force_login(self.teacher1.user)
+
+        response = self.client.get(
+            reverse(
+                "class_report_cards_pdf",
+                kwargs={
+                    "class_id": self.class1.id,
+                    "term_id": self.term1.id,
+                },
+            )
+        )
+
+        self.assertEqual(response.status_code, 403)
+        
+    def test_bulk_report_cards_pdf_redirects_when_class_has_no_active_students(self):
+        self.grant(self.view_permission)
+        self.package.features.add(self.advanced_reporting_feature)
+
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse(
+                "class_report_cards_pdf",
+                kwargs={
+                    "class_id": self.class1.id,
+                    "term_id": self.term1.id,
+                },
+            )
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            response.url,
+            (
+                f"{reverse('class_results')}?"
+                f"class={self.class1.id}"
+                f"&session={self.term1.session_id}"
+                f"&term={self.term1.id}"
+            ),
+        )
+        
+    def test_class_results_shows_bulk_report_button_without_scores(self):
+        self.grant(self.view_permission)
+
+        student_user = self.create_user(
+            self.school1,
+            "bulkbuttonstudent",
+            User.Role.STUDENT,
+        )
+
+        Student.objects.create(
+            user=student_user,
+            school_class=self.class1,
+            admission_number="BUTTON001",
+        )
+
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse("class_results"),
+            {
+                "class": self.class1.id,
+                "session": self.term1.session_id,
+                "term": self.term1.id,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["active_student_count"], 1)
+
+        self.assertContains(
+            response,
+            f"Download All Report Cards (1)",
+        )
+
+        self.assertContains(
+            response,
+            reverse(
+                "class_report_cards_pdf",
+                kwargs={
+                    "class_id": self.class1.id,
+                    "term_id": self.term1.id,
+                },
+            ),
+        )
+                    
+            
 class ScoreEntryEligibilityTests(ScorePermissionTestMixin, TestCase):
 
     def setUp(self):

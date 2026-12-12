@@ -154,6 +154,15 @@
 
 </div>
 
+{% if selected_class and selected_term and active_student_count > 0 %}
+            <a
+                href="{% url 'class_report_cards_pdf' selected_class.id selected_term.id %}"
+                class="primary-btn"
+            >
+                Download All Report Cards ({{ active_student_count }})
+            </a>
+        {% endif %}
+
 
 {% if selected_class and selected_term %}
 
