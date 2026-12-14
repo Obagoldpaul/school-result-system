@@ -11,6 +11,7 @@ from schools.models import Permission, SchoolRole
 from schools.models import School
 from students.models import Department, SchoolClass, Student
 from subjects.models import ClassSubject, Subject
+from teachers.models import Teacher
 
 from .services import get_registered_subjects_for_student
 
@@ -430,6 +431,115 @@ class StudentPerformanceViewTests(TestCase):
             school=self.school,
             name="2026/2027",
         )
+    
+    def test_management_can_access_student_performance_list(self):
+        management_user = User.objects.create_user(
+            username="performance_admin",
+            password="test-password",
+            school=self.school,
+            role=User.Role.ADMIN,
+        )
+
+        self.client.force_login(management_user)
+
+        response = self.client.get(
+            reverse("student_performance")
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "performance_student")
+        self.assertContains(response, "PTS-PERF-001")
+
+    def test_management_sees_only_students_in_own_school(self):
+        other_school = School.objects.create(
+            name="Other Performance School",
+            code="OPS001",
+            school_type=School.SchoolType.SECONDARY,
+        )
+
+        other_class = SchoolClass.objects.create(
+            school=other_school,
+            name="SS 1",
+            section=SchoolClass.Section.SENIOR_SECONDARY,
+        )
+
+        other_user = User.objects.create_user(
+            username="other_school_student",
+            password="test-password",
+            school=other_school,
+            role=User.Role.STUDENT,
+        )
+
+        Student.objects.create(
+            user=other_user,
+            school_class=other_class,
+            admission_number="OPS-PERF-001",
+        )
+
+        management_user = User.objects.create_user(
+            username="performance_admin_2",
+            password="test-password",
+            school=self.school,
+            role=User.Role.ADMIN,
+        )
+
+        self.client.force_login(management_user)
+
+        response = self.client.get(
+            reverse("student_performance")
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "performance_student")
+        self.assertNotContains(response, "other_school_student")
+
+    def test_class_teacher_can_access_assigned_class_students(self):
+        teacher_user = User.objects.create_user(
+            username="performance_class_teacher",
+            password="test-password",
+            school=self.school,
+            role=User.Role.TEACHER,
+        )
+
+        Teacher.objects.create(
+            user=teacher_user,
+            staff_id="PTS-STAFF-001",
+            is_class_teacher=True,
+            assigned_class=self.school_class,
+            is_active=True,
+        )
+
+        self.client.force_login(teacher_user)
+
+        response = self.client.get(
+            reverse("student_performance")
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "performance_student")
+
+    def test_non_class_teacher_cannot_access_student_list(self):
+        teacher_user = User.objects.create_user(
+            username="performance_subject_teacher",
+            password="test-password",
+            school=self.school,
+            role=User.Role.TEACHER,
+        )
+
+        Teacher.objects.create(
+            user=teacher_user,
+            staff_id="PTS-STAFF-002",
+            is_class_teacher=False,
+            is_active=True,
+        )
+
+        self.client.force_login(teacher_user)
+
+        response = self.client.get(
+            reverse("student_performance")
+        )
+
+        self.assertEqual(response.status_code, 403)
 
     def test_student_can_access_own_performance_page(self):
         completed_term = Term.objects.create(
@@ -666,3 +776,336 @@ class StudentPerformanceViewTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 403)
+        
+    def test_management_can_view_individual_student_performance(self):
+        management_user = User.objects.create_user(
+            username="performance_detail_admin",
+            password="test-password",
+            school=self.school,
+            role=User.Role.ADMIN,
+        )
+
+        self.client.force_login(management_user)
+
+        response = self.client.get(
+            reverse(
+                "student_performance_detail",
+                args=[self.student.id],
+            )
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "performance_student")
+        self.assertContains(response, "Student Performance")
+
+    def test_class_teacher_can_view_assigned_student_performance(self):
+        teacher_user = User.objects.create_user(
+            username="performance_detail_teacher",
+            password="test-password",
+            school=self.school,
+            role=User.Role.TEACHER,
+        )
+
+        Teacher.objects.create(
+            user=teacher_user,
+            staff_id="PTS-STAFF-003",
+            is_class_teacher=True,
+            assigned_class=self.school_class,
+            is_active=True,
+        )
+
+        self.client.force_login(teacher_user)
+
+        response = self.client.get(
+            reverse(
+                "student_performance_detail",
+                args=[self.student.id],
+            )
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "performance_student")
+
+    def test_class_teacher_cannot_view_student_outside_assigned_class(self):
+        another_class = SchoolClass.objects.create(
+            school=self.school,
+            name="SS 2",
+            section=SchoolClass.Section.SENIOR_SECONDARY,
+        )
+
+        another_user = User.objects.create_user(
+            username="another_class_student",
+            password="test-password",
+            school=self.school,
+            role=User.Role.STUDENT,
+        )
+
+        another_student = Student.objects.create(
+            user=another_user,
+            school_class=another_class,
+            admission_number="PTS-PERF-002",
+        )
+
+        teacher_user = User.objects.create_user(
+            username="restricted_class_teacher",
+            password="test-password",
+            school=self.school,
+            role=User.Role.TEACHER,
+        )
+
+        Teacher.objects.create(
+            user=teacher_user,
+            staff_id="PTS-STAFF-004",
+            is_class_teacher=True,
+            assigned_class=self.school_class,
+            is_active=True,
+        )
+
+        self.client.force_login(teacher_user)
+
+        response = self.client.get(
+            reverse(
+                "student_performance_detail",
+                args=[another_student.id],
+            )
+        )
+
+        self.assertEqual(response.status_code, 403)
+        
+    
+    def test_inactive_class_teacher_cannot_access_student_list(self):
+        teacher_user = User.objects.create_user(
+            username="inactive_performance_teacher",
+            password="test-password",
+            school=self.school,
+            role=User.Role.TEACHER,
+        )
+
+        Teacher.objects.create(
+            user=teacher_user,
+            staff_id="PTS-STAFF-005",
+            is_class_teacher=True,
+            assigned_class=self.school_class,
+            is_active=False,
+        )
+
+        self.client.force_login(teacher_user)
+
+        response = self.client.get(
+            reverse("student_performance")
+        )
+
+        self.assertEqual(response.status_code, 403)
+    
+    def test_management_cannot_view_another_school_student(self):
+        other_school = School.objects.create(
+            name="External Performance School",
+            code="EPS001",
+            school_type=School.SchoolType.SECONDARY,
+        )
+
+        other_class = SchoolClass.objects.create(
+            school=other_school,
+            name="SS 1",
+            section=SchoolClass.Section.SENIOR_SECONDARY,
+        )
+
+        other_user = User.objects.create_user(
+            username="external_performance_student",
+            password="test-password",
+            school=other_school,
+            role=User.Role.STUDENT,
+        )
+
+        other_student = Student.objects.create(
+            user=other_user,
+            school_class=other_class,
+            admission_number="EPS-PERF-001",
+        )
+
+        management_user = User.objects.create_user(
+            username="isolated_performance_admin",
+            password="test-password",
+            school=self.school,
+            role=User.Role.ADMIN,
+        )
+
+        self.client.force_login(management_user)
+
+        response = self.client.get(
+            reverse(
+                "student_performance_detail",
+                args=[other_student.id],
+            )
+        )
+
+        self.assertEqual(response.status_code, 404)
+    
+    def test_management_can_filter_students_by_class(self):
+        another_class = SchoolClass.objects.create(
+            school=self.school,
+            name="SS 2",
+            section=SchoolClass.Section.SENIOR_SECONDARY,
+        )
+
+        another_user = User.objects.create_user(
+            username="performance_student_ss2",
+            password="test-password",
+            school=self.school,
+            role=User.Role.STUDENT,
+        )
+
+        Student.objects.create(
+            user=another_user,
+            school_class=another_class,
+            admission_number="PTS-PERF-002",
+        )
+
+        management_user = User.objects.create_user(
+            username="performance_filter_admin",
+            password="test-password",
+            school=self.school,
+            role=User.Role.ADMIN,
+        )
+
+        self.client.force_login(management_user)
+
+        response = self.client.get(
+            reverse("student_performance"),
+            {"class_id": another_class.id},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "performance_student_ss2")
+        self.assertNotContains(response, "PTS-PERF-001")
+        self.assertEqual(
+            response.context["selected_class_id"],
+            str(another_class.id),
+        )
+    
+    def test_management_class_filter_cannot_access_another_school(self):
+        other_school = School.objects.create(
+            name="Other Filter School",
+            code="OFS001",
+            school_type=School.SchoolType.SECONDARY,
+        )
+
+        other_class = SchoolClass.objects.create(
+            school=other_school,
+            name="SS 1",
+            section=SchoolClass.Section.SENIOR_SECONDARY,
+        )
+
+        management_user = User.objects.create_user(
+            username="performance_filter_isolation_admin",
+            password="test-password",
+            school=self.school,
+            role=User.Role.ADMIN,
+        )
+
+        self.client.force_login(management_user)
+
+        response = self.client.get(
+            reverse("student_performance"),
+            {"class_id": other_class.id},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "performance_student")
+        self.assertEqual(
+            list(response.context["students"]),
+            [],
+        )
+    
+    def test_student_can_filter_performance_by_session(self):
+        another_session = AcademicSession.objects.create(
+            school=self.school,
+            name="2025/2026",
+        )
+
+        performance_sessions = [
+            {"session": self.session},
+            {"session": another_session},
+        ]
+
+        self.client.force_login(self.student_user)
+
+        with (
+            patch(
+                "dashboard.views._build_student_performance_context",
+                return_value={
+                    "student": self.student,
+                    "performance_sessions": performance_sessions.copy(),
+                },
+            ),
+            patch(
+                "dashboard.views.render",
+                return_value=HttpResponse("OK"),
+            ) as mock_render,
+        ):
+            response = self.client.get(
+                reverse("student_performance"),
+                {"session_id": str(another_session.id)},
+            )
+
+        self.assertEqual(response.status_code, 200)
+
+        context = mock_render.call_args.args[2]
+
+        self.assertEqual(
+            [group["session"].id for group in context["performance_sessions"]],
+            [another_session.id],
+        )
+        self.assertEqual(
+            context["selected_session_id"],
+            str(another_session.id),
+        )
+        self.assertEqual(
+            len(context["available_sessions"]),
+            2,
+        )
+        
+    def test_invalid_session_filter_shows_all_sessions(self):
+        another_session = AcademicSession.objects.create(
+            school=self.school,
+            name="2025/2026",
+        )
+
+        performance_sessions = [
+            {"session": self.session},
+            {"session": another_session},
+        ]
+
+        self.client.force_login(self.student_user)
+
+        with (
+            patch(
+                "dashboard.views._build_student_performance_context",
+                return_value={
+                    "student": self.student,
+                    "performance_sessions": performance_sessions.copy(),
+                },
+            ),
+            patch(
+                "dashboard.views.render",
+                return_value=HttpResponse("OK"),
+            ) as mock_render,
+        ):
+            response = self.client.get(
+                reverse("student_performance"),
+                {"session_id": "999999"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+
+        context = mock_render.call_args.args[2]
+
+        self.assertEqual(
+            len(context["performance_sessions"]),
+            2,
+        )
+        self.assertEqual(
+            context["selected_session_id"],
+            "",
+        )
+        

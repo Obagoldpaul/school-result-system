@@ -14,6 +14,12 @@ urlpatterns = [
         views.student_performance,
         name='student_performance',
     ),
+    
+    path(
+        'student/performance/<int:student_id>/',
+        views.student_performance_detail,
+        name='student_performance_detail',
+    ),
     path('academic/', views.academic_management, name='academic_management'),
     path(
         'academic/department/create/',

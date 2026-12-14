@@ -428,41 +428,9 @@ def edit_department(request, department_id):
     return redirect("academic_management")
 
 
-@login_required
-def student_performance(request):
-    if request.user.role != request.user.Role.STUDENT:
-        raise PermissionDenied(
-            "You do not have permission to view this page."
-        )
-
-    student = getattr(
-        request.user,
-        "student_profile",
-        None,
-    )
-
-    school = getattr(request.user, "school", None)
-
-    if (
-        not student
-        or not school
-        or student.user_id != request.user.id
-        or student.user.school_id != school.id
-        or not student.school_class_id
-        or student.school_class.school_id != school.id
-    ):
-        raise PermissionDenied(
-            "Your student profile is not available."
-        )
-
-    if not school_has_feature(school, "STUDENT_PORTAL"):
-        raise PermissionDenied(
-            "The Student Portal is not available "
-            "on your school's current subscription package."
-        )
-
+def _build_student_performance_context(student):
     terms = Term.objects.filter(
-        session__school_id=school.id,
+        session__school_id=student.user.school_id,
         start_date__isnull=False,
         end_date__lt=timezone.localdate(),
     ).select_related("session")
@@ -490,14 +458,14 @@ def student_performance(request):
                 term,
             )
         )
-        
+
         session_groups[session_id]["subject_terms"].append(
             get_student_term_subject_performance(
                 student,
                 term,
             )
         )
-    
+
     for group in performance_sessions:
         chart_labels = []
         chart_points = []
@@ -547,7 +515,7 @@ def student_performance(request):
             "segments": chart_segments,
             "has_data": bool(chart_points),
         }
-        
+
         subject_series = {}
 
         for term_index, subject_term in enumerate(
@@ -619,18 +587,228 @@ def student_performance(request):
             })
 
         group["subject_charts"] = subject_charts
-        
+
         group["trend"] = classify_performance_trend([
             point["percentage"]
             for point in group["points"]
             if point["status"] == "ELIGIBLE"
         ])
-        
+
+    return {
+        "student": student,
+        "performance_sessions": performance_sessions,
+    }
+
+def _apply_performance_session_filter(context, request):
+    performance_sessions = context["performance_sessions"]
+
+    available_sessions = [
+        group["session"]
+        for group in performance_sessions
+    ]
+
+    selected_session_id = request.GET.get("session_id", "")
+
+    if selected_session_id:
+        matching_sessions = [
+            group
+            for group in performance_sessions
+            if str(group["session"].id) == selected_session_id
+        ]
+
+        if matching_sessions:
+            context["performance_sessions"] = matching_sessions
+        else:
+            selected_session_id = ""
+
+    context["available_sessions"] = available_sessions
+    context["selected_session_id"] = selected_session_id
+
+    return context
+
+@login_required
+def student_performance(request):
+    user = request.user
+    school = getattr(user, "school", None)
+
+    if not school:
+        raise PermissionDenied(
+            "Your school information is not available."
+        )
+
+    # Students can only view their own performance.
+    if user.role == user.Role.STUDENT:
+        student = getattr(user, "student_profile", None)
+
+        if (
+            not student
+            or student.user_id != user.id
+            or student.user.school_id != school.id
+            or not student.school_class_id
+            or student.school_class.school_id != school.id
+        ):
+            raise PermissionDenied(
+                "Your student profile is not available."
+            )
+
+        if not school_has_feature(school, "STUDENT_PORTAL"):
+            raise PermissionDenied(
+                "The Student Portal is not available "
+                "on your school's current subscription package."
+            )
+
+        context = _build_student_performance_context(student)
+        context = _apply_performance_session_filter(
+            context,
+            request,
+        )
+
+        return render(
+            request,
+            "dashboard/student_performance.html",
+            context,
+        )
+
+    # Management can access all students in their school.
+    if is_management(user):
+        classes = SchoolClass.objects.filter(
+            school_id=school.id,
+        ).order_by(
+            "name",
+            "section",
+        )
+
+        selected_class_id = request.GET.get("class_id", "")
+
+        students = Student.objects.filter(
+            user__school_id=school.id,
+            school_class__school_id=school.id,
+        )
+
+        if selected_class_id:
+            students = students.filter(
+                school_class_id=selected_class_id,
+            )
+
+        students = students.select_related(
+            "user",
+            "school_class",
+        ).order_by(
+            "user__last_name",
+            "user__first_name",
+        )
+
+        return render(
+            request,
+            "dashboard/student_performance_list.html",
+            {
+                "students": students,
+                "classes": classes,
+                "selected_class_id": selected_class_id,
+                "show_class_filter": True,
+            },
+        )
+
+    # Class teachers can access students in their assigned class.
+    teacher = getattr(user, "teacher_profile", None)
+
+    if (
+        teacher
+        and teacher.is_active
+        and teacher.is_class_teacher
+        and teacher.assigned_class_id
+        and teacher.user.school_id == school.id
+        and teacher.assigned_class.school_id == school.id
+    ):
+        students = Student.objects.filter(
+            user__school_id=school.id,
+            school_class_id=teacher.assigned_class_id,
+        ).select_related(
+            "user",
+            "school_class",
+        ).order_by(
+            "user__last_name",
+            "user__first_name",
+        )
+
+        return render(
+            request,
+            "dashboard/student_performance_list.html",
+            {"students": students},
+        )
+
+    raise PermissionDenied(
+        "You do not have permission to view student performance."
+    )
+    
+@login_required
+def student_performance_detail(request, student_id):
+    user = request.user
+    school = getattr(user, "school", None)
+
+    if not school:
+        raise PermissionDenied(
+            "Your school information is not available."
+        )
+
+    student = get_object_or_404(
+        Student.objects.select_related(
+            "user",
+            "school_class",
+        ),
+        pk=student_id,
+        user__school_id=school.id,
+        school_class__school_id=school.id,
+    )
+
+    # Management can view any student in their school.
+    if is_management(user):
+        pass
+
+    # Students can only view their own performance.
+    elif user.role == user.Role.STUDENT:
+        student_profile = getattr(
+            user,
+            "student_profile",
+            None,
+        )
+
+        if not student_profile or student_profile.id != student.id:
+            raise PermissionDenied(
+                "You can only view your own performance."
+            )
+
+        if not school_has_feature(school, "STUDENT_PORTAL"):
+            raise PermissionDenied(
+                "The Student Portal is not available "
+                "on your school's current subscription package."
+            )
+
+    # Active class teachers can view students in their assigned class.
+    else:
+        teacher = getattr(user, "teacher_profile", None)
+
+        if not (
+            teacher
+            and teacher.is_active
+            and teacher.is_class_teacher
+            and teacher.assigned_class_id
+            and teacher.user.school_id == school.id
+            and teacher.assigned_class.school_id == school.id
+            and student.school_class_id == teacher.assigned_class_id
+        ):
+            raise PermissionDenied(
+                "You do not have permission to view this student's performance."
+            )
+
+    context = _build_student_performance_context(student)
+    context = _apply_performance_session_filter(
+        context,
+        request,
+    )
+
     return render(
         request,
         "dashboard/student_performance.html",
-        {
-            "student": student,
-            "performance_sessions": performance_sessions,
-        },
+        context,
     )

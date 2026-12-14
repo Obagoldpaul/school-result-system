@@ -1,0 +1,114 @@
+{% extends 'base.html' %}
+
+{% block title %}Student Performance{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid py-4">
+
+    <div class="mb-4">
+        <h2 class="fw-bold mb-1">Student Performance</h2>
+        <p class="text-muted mb-0">
+            Select a student to view their academic performance across completed terms.
+        </p>
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-body">
+
+            {% if show_class_filter %}
+                <form method="get" class="row g-3 align-items-end mb-4">
+                    <div class="col-md-4">
+                        <label for="class_id" class="form-label fw-semibold">
+                            Filter by Class
+                        </label>
+
+                        <select
+                            name="class_id"
+                            id="class_id"
+                            class="form-select"
+                        >
+                            <option value="">All Classes</option>
+
+                            {% for school_class in classes %}
+                                <option
+                                    value="{{ school_class.id }}"
+                                    {% if selected_class_id == school_class.id|stringformat:"s" %}selected{% endif %}
+                                >
+                                    {{ school_class }}
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="col-auto">
+                        <button type="submit" class="btn btn-primary">
+                            Apply Filter
+                        </button>
+
+                        <a
+                            href="{% url 'student_performance' %}"
+                            class="btn btn-outline-secondary"
+                        >
+                            Reset
+                        </a>
+                    </div>
+                </form>
+            {% endif %}
+
+            {% if students %}
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Student Name</th>
+                                <th>Admission No.</th>
+                                <th>Current Class</th>
+                                <th class="text-end">Action</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+                            {% for student in students %}
+                                <tr>
+                                    <td class="fw-semibold">
+                                        {{ student.user.get_full_name|default:student.user.username }}
+                                    </td>
+
+                                    <td>
+                                        {{ student.admission_number|default:"—" }}
+                                    </td>
+
+                                    <td>
+                                        {{ student.school_class|default:"—" }}
+                                    </td>
+
+                                    <td class="text-end">
+                                        <a
+                                            href="{% url 'student_performance_detail' student.id %}"
+                                            class="btn btn-sm btn-outline-primary"
+                                        >
+                                            View Performance
+                                        </a>
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+
+            {% else %}
+                <div class="text-center py-5">
+                    <h5 class="fw-semibold">No Students Found</h5>
+                    <p class="text-muted mb-0">
+                        There are currently no students available for your access.
+                    </p>
+                </div>
+            {% endif %}
+
+        </div>
+    </div>
+
+</div>
+
+{% endblock %}

@@ -1,13 +1,31 @@
 {% extends 'base.html' %}
 
-{% block title %}My Performance{% endblock %}
+{% block title %}{% if request.user.id == student.user_id %}My Performance{% else %}Student Performance{% endif %}{% endblock %}
 
 {% block content %}
 
 <div class="container-fluid py-4">
 
+    {% if request.user.id != student.user_id %}
+        <div class="mb-3">
+            <a
+                href="{% url 'student_performance' %}"
+                class="btn btn-outline-secondary"
+            >
+                <i class="bi bi-arrow-left"></i>
+                Back to Student List
+            </a>
+        </div>
+    {% endif %}
+
     <div class="mb-4">
-        <h2 class="fw-bold mb-1">My Performance</h2>
+        <h2 class="fw-bold mb-1">
+            {% if request.user.id == student.user_id %}
+                My Performance
+            {% else %}
+                Student Performance
+            {% endif %}
+        </h2>
         <p class="text-muted mb-0">
             Track your cumulative academic performance across completed terms.
         </p>
@@ -16,7 +34,7 @@
     <div class="card shadow-sm border-0 mb-4">
         <div class="card-body">
             <h5 class="fw-bold mb-2">
-                {{ request.user.get_full_name|default:request.user.username }}
+                {{ student.user.get_full_name|default:student.user.username }}
             </h5>
 
             <div class="text-muted">
@@ -31,6 +49,47 @@
             </div>
         </div>
     </div>
+
+    {% if available_sessions %}
+        <div class="card shadow-sm border-0 mb-4">
+            <div class="card-body">
+                <form method="get" class="row g-3 align-items-end">
+                    <div class="col-md-4">
+                        <label for="session_id" class="form-label fw-semibold">
+                            Filter by Academic Session
+                        </label>
+
+                        <select
+                            name="session_id"
+                            id="session_id"
+                            class="form-select"
+                        >
+                            <option value="">All Sessions</option>
+
+                            {% for session in available_sessions %}
+                                <option
+                                    value="{{ session.id }}"
+                                    {% if selected_session_id == session.id|stringformat:"s" %}selected{% endif %}
+                                >
+                                    {{ session.name }}
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="col-auto">
+                        <button type="submit" class="btn btn-primary">
+                            Apply Filter
+                        </button>
+
+                        <a href="{{ request.path }}" class="btn btn-outline-secondary">
+                            Reset
+                        </a>
+                    </div>
+                </form>
+            </div>
+        </div>
+    {% endif %}
 
     {% if performance_sessions %}
         {% for group in performance_sessions %}
