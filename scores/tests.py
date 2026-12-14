@@ -1384,6 +1384,214 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
         )
                     
             
+    def test_staff_report_card_preserves_filtered_class_results_return_url(self):
+        self.grant(self.view_permission)
+
+        student_user = self.create_user(
+            self.school1,
+            "staffreturnstudent",
+            User.Role.STUDENT,
+        )
+        student = Student.objects.create(
+            user=student_user,
+            school_class=self.class1,
+            admission_number="STAFFRETURN001",
+        )
+
+        self.client.force_login(self.user)
+
+        return_url = (
+            f"{reverse('class_results')}"
+            f"?class={self.class1.id}"
+            f"&session={self.term1.session_id}"
+            f"&term={self.term1.id}"
+        )
+
+        response = self.client.get(
+            reverse(
+                "report_card",
+                kwargs={
+                    "student_id": student.id,
+                    "term_id": self.term1.id,
+                },
+            ),
+            {"next": return_url},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["return_url"], return_url)
+
+    def test_student_report_card_defaults_back_to_own_term_selection(self):
+        student_user = self.create_user(
+            self.school1,
+            "studentreturn",
+            User.Role.STUDENT,
+        )
+        student = Student.objects.create(
+            user=student_user,
+            school_class=self.class1,
+            admission_number="STUDENTRETURN001",
+        )
+        
+        self.allocation.status = SubjectAllocation.Status.PUBLISHED
+        self.allocation.save(update_fields=["status"])
+
+        self.client.force_login(student_user)
+
+        response = self.client.get(
+            reverse(
+                "report_card",
+                kwargs={
+                    "student_id": student.id,
+                    "term_id": self.term1.id,
+                },
+            )
+        )
+
+        expected_return_url = reverse(
+            "select_report_term",
+            kwargs={"student_id": student.id},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.context["return_url"],
+            expected_return_url,
+        )
+
+    def test_report_card_rejects_external_return_url(self):
+        self.grant(self.view_permission)
+
+        student_user = self.create_user(
+            self.school1,
+            "externalreturnstudent",
+            User.Role.STUDENT,
+        )
+        student = Student.objects.create(
+            user=student_user,
+            school_class=self.class1,
+            admission_number="EXTERNALRETURN001",
+        )
+
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse(
+                "report_card",
+                kwargs={
+                    "student_id": student.id,
+                    "term_id": self.term1.id,
+                },
+            ),
+            {"next": "https://example.com/"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.context["return_url"],
+            reverse("class_results"),
+        )
+
+    def test_edit_report_extra_preserves_return_url_after_saving(self):
+        self.grant(self.view_permission)
+
+        teacher_remark_permission = Permission.objects.create(
+            code="reports.teacher_remark",
+            name="Edit Teacher Remark",
+            module="Reports",
+        )
+        self.grant(teacher_remark_permission)
+
+        student_user = self.create_user(
+            self.school1,
+            "editreturnstudent",
+            User.Role.STUDENT,
+        )
+        student = Student.objects.create(
+            user=student_user,
+            school_class=self.class1,
+            admission_number="EDITRETURN001",
+        )
+
+        self.client.force_login(self.user)
+
+        return_url = (
+            f"{reverse('class_results')}"
+            f"?class={self.class1.id}"
+            f"&session={self.term1.session_id}"
+            f"&term={self.term1.id}"
+        )
+
+        response = self.client.post(
+            reverse(
+                "edit_report_extra",
+                kwargs={
+                    "student_id": student.id,
+                    "term_id": self.term1.id,
+                },
+            ),
+            {
+                "next": return_url,
+                "teacher_remark": "Making good progress.",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(
+            f"next={return_url.replace('/', '%2F').replace('?', '%3F').replace('&', '%26').replace('=', '%3D')}",
+            response.url,
+        )
+
+    def test_edit_teacher_remark_preserves_return_url_after_saving(self):
+        self.grant(self.view_permission)
+
+        teacher_remark_permission = Permission.objects.create(
+            code="reports.teacher_remark",
+            name="Edit Teacher Remark",
+            module="Reports",
+        )
+        self.grant(teacher_remark_permission)
+
+        student_user = self.create_user(
+            self.school1,
+            "teacherremarkstudent",
+            User.Role.STUDENT,
+        )
+        student = Student.objects.create(
+            user=student_user,
+            school_class=self.class1,
+            admission_number="TEACHERREMARK001",
+        )
+
+        self.client.force_login(self.user)
+
+        return_url = (
+            f"{reverse('class_results')}"
+            f"?class={self.class1.id}"
+            f"&session={self.term1.session_id}"
+            f"&term={self.term1.id}"
+        )
+
+        response = self.client.post(
+            reverse(
+                "edit_teacher_remark",
+                kwargs={
+                    "student_id": student.id,
+                    "term_id": self.term1.id,
+                },
+            ),
+            {
+                "next": return_url,
+                "teacher_remark": "Excellent effort.",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(
+            f"next={return_url.replace('/', '%2F').replace('?', '%3F').replace('&', '%26').replace('=', '%3D')}",
+            response.url,
+        )
+
 class ScoreEntryEligibilityTests(ScorePermissionTestMixin, TestCase):
 
     def setUp(self):
@@ -1583,7 +1791,6 @@ class ScoreEntryEligibilityTests(ScorePermissionTestMixin, TestCase):
 
         self.assertNotIn(self.student_a, students)
         self.assertIn(self.student_b, students)
-
     
 class ReportCardCalculationTests(ScorePermissionTestMixin, TestCase):
     def setUp(self):

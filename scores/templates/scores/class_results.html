@@ -29,37 +29,6 @@
 
 
     <form method="GET" class="results-filter">
-
-        <!-- CLASS -->
-    
-        <div class="filter-field">
-    
-            <label for="class">
-                Class
-            </label>
-    
-            <select name="class" id="class">
-    
-                <option value="">
-                    -- Select Class --
-                </option>
-    
-                {% for c in classes %}
-    
-                <option
-                    value="{{ c.id }}"
-                    {% if selected_class and c.id == selected_class.id %}
-                        selected
-                    {% endif %}
-                >
-                    {{ c.name }}
-                </option>
-    
-                {% endfor %}
-    
-            </select>
-    
-        </div>
     
     
         <!-- ACADEMIC SESSION -->
@@ -134,6 +103,37 @@
                     </option>
     
                 {% endif %}
+    
+            </select>
+    
+        </div>
+
+        <!-- CLASS -->
+    
+        <div class="filter-field">
+    
+            <label for="class">
+                Class
+            </label>
+    
+            <select name="class" id="class">
+    
+                <option value="">
+                    -- Select Class --
+                </option>
+    
+                {% for c in classes %}
+    
+                <option
+                    value="{{ c.id }}"
+                    {% if selected_class and c.id == selected_class.id %}
+                        selected
+                    {% endif %}
+                >
+                    {{ c.name }}
+                </option>
+    
+                {% endfor %}
     
             </select>
     
@@ -379,7 +379,7 @@
                     <td>
 
                         <a
-                            href="{% url 'report_card' r.student.id selected_term.id %}"
+                            href="{% url 'report_card' r.student.id selected_term.id %}?next={{ request.get_full_path|urlencode }}"
                             class="view-btn"
                         >
                             View Report

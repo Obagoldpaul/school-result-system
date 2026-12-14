@@ -3,6 +3,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse
 from django.template.loader import get_template
 from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
 from weasyprint import HTML
 
 from django.contrib import messages
@@ -675,6 +676,23 @@ def class_results(request):
         }
     )
 
+def _get_report_return_url(request, student):
+    next_url = request.POST.get("next") or request.GET.get("next")
+
+    if next_url and url_has_allowed_host_and_scheme(
+        next_url,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return next_url
+
+    if get_student(request.user):
+        return reverse(
+            "select_report_term",
+            kwargs={"student_id": student.id},
+        )
+
+    return reverse("class_results")
 
 @staff_required
 @login_required
@@ -718,6 +736,8 @@ def edit_report_extra(request, student_id, term_id):
             "You do not have permission to edit report-card details."
         )
     
+    return_url = _get_report_return_url(request, student)
+    
     extra, created = ReportCardExtra.objects.get_or_create(
         student=student,
         term=term,
@@ -734,9 +754,10 @@ def edit_report_extra(request, student_id, term_id):
             form.save()
 
             return redirect(
-                'report_card',
-                student_id=student.id,
-                term_id=term.id,
+                f"{reverse('report_card', kwargs={
+                    'student_id': student.id,
+                    'term_id': term.id,
+                })}?{urlencode({'next': return_url})}"
             )
 
     else:
@@ -752,6 +773,7 @@ def edit_report_extra(request, student_id, term_id):
             'form': form,
             'student': student,
             'term': term,
+            'return_url': return_url,
         }
     )
 
@@ -782,6 +804,8 @@ def edit_teacher_remark(request, student_id, term_id):
         raise PermissionDenied(
             "You do not have permission to edit teacher remarks."
         )
+    
+    return_url = _get_report_return_url(request, student)
 
     extra, created = ReportCardExtra.objects.get_or_create(
         student=student,
@@ -798,9 +822,10 @@ def edit_teacher_remark(request, student_id, term_id):
             form.save()
 
             return redirect(
-                "report_card",
-                student_id=student.id,
-                term_id=term.id,
+                f"{reverse('report_card', kwargs={
+                    'student_id': student.id,
+                    'term_id': term.id,
+                })}?{urlencode({'next': return_url})}"
             )
     else:
         form = TeacherRemarkForm(
@@ -814,6 +839,7 @@ def edit_teacher_remark(request, student_id, term_id):
             "form": form,
             "student": student,
             "term": term,
+            'return_url': return_url,
         },
     )
 
@@ -826,6 +852,10 @@ def report_card(request, student_id, term_id):
     extra = ReportCardExtra.objects.filter(student=student, term=term).first()
     context = services.build_report_card_context(student, term)
     context.update({'student': student, 'term': term, 'extra': extra})
+    context['return_url'] = _get_report_return_url(
+        request,
+        student,
+    )
 
     return render(request, 'scores/report_card.html', context)
 

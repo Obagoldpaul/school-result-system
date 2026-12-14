@@ -4,8 +4,13 @@
 <h1>Remarks & Attendance: {{ student.user.get_full_name }} ({{ term }})</h1>
 <form method="POST">
     {% csrf_token %}
+    <input type="hidden" name="next" value="{{ return_url }}">
     {{ form.as_p }}
     <button type="submit">Save</button>
 </form>
-<p><a href="{% url 'report_card' student.id term.id %}">Back to report card</a></p>
+<p>
+    <a href="{% url 'report_card' student.id term.id %}?next={{ return_url|urlencode }}">
+        Back to report card
+    </a>
+</p>
 {% endblock %}

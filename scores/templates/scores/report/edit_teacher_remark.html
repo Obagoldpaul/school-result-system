@@ -27,6 +27,8 @@
                     <form method="post">
                         {% csrf_token %}
 
+                        <input type="hidden" name="next" value="{{ return_url }}">
+
                         <div class="mb-3">
                             {{ form.teacher_remark.label_tag }}
                             {{ form.teacher_remark }}
@@ -44,7 +46,7 @@
                             </button>
 
                             <a
-                                href="{% url 'report_card' student.id term.id %}"
+                                href="{% url 'report_card' student.id term.id %}?next={{ return_url|urlencode }}"
                                 class="btn btn-secondary"
                             >
                                 Cancel

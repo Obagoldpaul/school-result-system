@@ -21,6 +21,22 @@
             cursor: pointer;
             font-size: 14px;
         }
+
+        .report-back-button {
+            display: inline-block;
+            padding: 10px 20px;
+            margin-right: 10px;
+            border-radius: 6px;
+            background: #6c757d;
+            color: #fff;
+            text-decoration: none;
+            font-size: 14px;
+        }
+
+        .report-back-button:hover {
+            background: #5c636a;
+            color: #fff;
+        }
     
         @media print {
             .no-print {
@@ -32,6 +48,11 @@
 
 <body>
     <div class="report-actions no-print">
+        {% if return_url %}
+            <a href="{{ return_url }}" class="report-back-button">
+                &larr; Back
+            </a>
+        {% endif %}
         <button type="button" onclick="window.print()">
             🖨️ Print Report Card
         </button>
