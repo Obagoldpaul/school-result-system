@@ -18,6 +18,20 @@ from students.models import Student, SchoolClass, Department
 from schools.utils import school_has_feature
 from academics.utils import sort_sessions_chronologically
 
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.utils import timezone
+
+from academics.utils import (
+    sort_sessions_chronologically,
+    sort_terms_chronologically,
+)
+
+from students.services import (
+    get_student_cumulative_performance,
+    get_student_term_subject_performance,
+    classify_performance_trend,
+)
+
 @login_required
 def home(request):
 
@@ -412,3 +426,211 @@ def edit_department(request, department_id):
     )
 
     return redirect("academic_management")
+
+
+@login_required
+def student_performance(request):
+    if request.user.role != request.user.Role.STUDENT:
+        raise PermissionDenied(
+            "You do not have permission to view this page."
+        )
+
+    student = getattr(
+        request.user,
+        "student_profile",
+        None,
+    )
+
+    school = getattr(request.user, "school", None)
+
+    if (
+        not student
+        or not school
+        or student.user_id != request.user.id
+        or student.user.school_id != school.id
+        or not student.school_class_id
+        or student.school_class.school_id != school.id
+    ):
+        raise PermissionDenied(
+            "Your student profile is not available."
+        )
+
+    if not school_has_feature(school, "STUDENT_PORTAL"):
+        raise PermissionDenied(
+            "The Student Portal is not available "
+            "on your school's current subscription package."
+        )
+
+    terms = Term.objects.filter(
+        session__school_id=school.id,
+        start_date__isnull=False,
+        end_date__lt=timezone.localdate(),
+    ).select_related("session")
+
+    terms = sort_terms_chronologically(terms)
+
+    performance_sessions = []
+    session_groups = {}
+
+    for term in terms:
+        session_id = term.session_id
+
+        if session_id not in session_groups:
+            group = {
+                "session": term.session,
+                "points": [],
+                "subject_terms": [],
+            }
+            session_groups[session_id] = group
+            performance_sessions.append(group)
+
+        session_groups[session_id]["points"].append(
+            get_student_cumulative_performance(
+                student,
+                term,
+            )
+        )
+        
+        session_groups[session_id]["subject_terms"].append(
+            get_student_term_subject_performance(
+                student,
+                term,
+            )
+        )
+    
+    for group in performance_sessions:
+        chart_labels = []
+        chart_points = []
+        chart_segments = []
+        current_segment = []
+
+        total_terms = len(group["points"])
+
+        for index, point in enumerate(group["points"]):
+            x = (
+                320
+                if total_terms == 1
+                else 70 + index * 500 / (total_terms - 1)
+            )
+
+            chart_labels.append({
+                "x": round(x, 1),
+                "label": point["term"].get_name_display(),
+            })
+
+            if point["status"] != "ELIGIBLE":
+                if len(current_segment) >= 2:
+                    chart_segments.append(" ".join(current_segment))
+
+                current_segment = []
+                continue
+
+            y = 220 - float(point["percentage"]) * 2
+
+            chart_points.append({
+                "x": round(x, 1),
+                "y": round(y, 1),
+                "percentage": point["percentage"],
+                "label": point["term"].get_name_display(),
+            })
+
+            current_segment.append(
+                f"{round(x, 1)},{round(y, 1)}"
+            )
+
+        if len(current_segment) >= 2:
+            chart_segments.append(" ".join(current_segment))
+
+        group["chart"] = {
+            "labels": chart_labels,
+            "points": chart_points,
+            "segments": chart_segments,
+            "has_data": bool(chart_points),
+        }
+        
+        subject_series = {}
+
+        for term_index, subject_term in enumerate(
+            group["subject_terms"]
+        ):
+            if subject_term["status"] != "ELIGIBLE":
+                continue
+
+            for subject in subject_term["subjects"]:
+                subject_name = subject["subject_name"]
+
+                if subject_name not in subject_series:
+                    subject_series[subject_name] = {
+                        "name": subject_name,
+                        "scores": [None] * total_terms,
+                    }
+
+                subject_series[subject_name]["scores"][term_index] = (
+                    subject["percentage"]
+                )
+
+        subject_charts = []
+
+        for subject_data in subject_series.values():
+            points = []
+            segments = []
+            current_segment = []
+
+            for index, percentage in enumerate(
+                subject_data["scores"]
+            ):
+                x = (
+                    320
+                    if total_terms == 1
+                    else 70 + index * 500 / (total_terms - 1)
+                )
+
+                if percentage is None:
+                    if len(current_segment) >= 2:
+                        segments.append(" ".join(current_segment))
+
+                    current_segment = []
+                    continue
+
+                y = 185 - float(percentage) * 1.7
+
+                points.append({
+                    "x": round(x, 1),
+                    "y": round(y, 1),
+                    "percentage": percentage,
+                    "label": group["points"][index]["term"].get_name_display(),
+                })
+
+                current_segment.append(
+                    f"{round(x, 1)},{round(y, 1)}"
+                )
+
+            if len(current_segment) >= 2:
+                segments.append(" ".join(current_segment))
+
+            subject_charts.append({
+                "name": subject_data["name"],
+                "points": points,
+                "segments": segments,
+                "has_data": bool(points),
+                "trend": classify_performance_trend(
+                    subject_data["scores"]
+                ),
+            })
+
+        group["subject_charts"] = subject_charts
+        
+        group["trend"] = classify_performance_trend([
+            point["percentage"]
+            for point in group["points"]
+            if point["status"] == "ELIGIBLE"
+        ])
+        
+    return render(
+        request,
+        "dashboard/student_performance.html",
+        {
+            "student": student,
+            "performance_sessions": performance_sessions,
+        },
+    )

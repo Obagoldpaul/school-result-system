@@ -1,0 +1,281 @@
+{% extends 'base.html' %}
+
+{% block title %}My Performance{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid py-4">
+
+    <div class="mb-4">
+        <h2 class="fw-bold mb-1">My Performance</h2>
+        <p class="text-muted mb-0">
+            Track your cumulative academic performance across completed terms.
+        </p>
+    </div>
+
+    <div class="card shadow-sm border-0 mb-4">
+        <div class="card-body">
+            <h5 class="fw-bold mb-2">
+                {{ request.user.get_full_name|default:request.user.username }}
+            </h5>
+
+            <div class="text-muted">
+                <div class="mb-1">
+                    <strong>Admission No:</strong>
+                    {{ student.admission_number|default:"Not provided" }}
+                </div>
+                <div>
+                    <strong>Current Class:</strong>
+                    {{ student.school_class|default:"Not assigned" }}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {% if performance_sessions %}
+        {% for group in performance_sessions %}
+            <div class="card shadow-sm border-0 mb-4">
+                <div class="card-header bg-white">
+                    <h5 class="fw-bold mb-0">{{ group.session.name }}</h5>
+                </div>
+
+                <div class="card-body border-bottom">
+                    <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+                        <h6 class="fw-semibold mb-0">
+                            Performance Trend
+                        </h6>
+                    
+                        {% if group.trend == "IMPROVING" %}
+                            <span class="badge bg-success">Improving</span>
+                        {% elif group.trend == "DECLINING" %}
+                            <span class="badge bg-danger">Declining</span>
+                        {% elif group.trend == "STABLE" %}
+                            <span class="badge bg-secondary">Stable</span>
+                        {% elif group.trend == "FLUCTUATING" %}
+                            <span class="badge bg-warning text-dark">Fluctuating</span>
+                        {% else %}
+                            <span class="badge bg-secondary">Insufficient data</span>
+                        {% endif %}
+                    </div>
+                    <p class="small text-muted mb-3">
+                        Only published results with verifiable class history are plotted.
+                    </p>
+
+                    {% if group.chart.has_data %}
+                        <div class="w-100" style="overflow-x: auto;">
+                            <svg
+                                viewBox="0 0 640 275"
+                                role="img"
+                                aria-label="Cumulative performance trend for {{ group.session.name }}"
+                                style="width: 100%; min-width: 320px; height: auto;"
+                            >
+                                <title>
+                                    Cumulative performance trend for {{ group.session.name }}
+                                </title>
+
+                                <g fill="none" stroke="#dee2e6" stroke-width="1">
+                                    <line x1="70" y1="20" x2="570" y2="20" />
+                                    <line x1="70" y1="70" x2="570" y2="70" />
+                                    <line x1="70" y1="120" x2="570" y2="120" />
+                                    <line x1="70" y1="170" x2="570" y2="170" />
+                                    <line x1="70" y1="220" x2="570" y2="220" />
+                                </g>
+
+                                <g fill="currentColor" font-size="12" text-anchor="end">
+                                    <text x="60" y="24">100%</text>
+                                    <text x="60" y="74">75%</text>
+                                    <text x="60" y="124">50%</text>
+                                    <text x="60" y="174">25%</text>
+                                    <text x="60" y="224">0%</text>
+                                </g>
+
+                                <g fill="none" stroke="#8c1d27" stroke-width="3"
+                                   stroke-linecap="round" stroke-linejoin="round">
+                                    {% for segment in group.chart.segments %}
+                                        <polyline points="{{ segment }}" />
+                                    {% endfor %}
+                                </g>
+
+                                <g fill="#ffc837" stroke="#8c1d27" stroke-width="2">
+                                    {% for point in group.chart.points %}
+                                        <circle
+                                            cx="{{ point.x }}"
+                                            cy="{{ point.y }}"
+                                            r="5"
+                                        >
+                                            <title>
+                                                {{ point.label }}: {{ point.percentage }}%
+                                            </title>
+                                        </circle>
+                                    {% endfor %}
+                                </g>
+
+                                <g fill="currentColor" font-size="11" text-anchor="middle">
+                                    {% for label in group.chart.labels %}
+                                        <text x="{{ label.x }}" y="250">
+                                            {{ label.label }}
+                                        </text>
+                                    {% endfor %}
+                                </g>
+                            </svg>
+                        </div>
+                    {% else %}
+                        <p class="text-muted mb-0">
+                            No eligible published performance data is available to plot yet.
+                        </p>
+                    {% endif %}
+                </div>
+
+                {% if group.subject_charts %}
+                    <div class="card-body border-bottom">
+                        <h6 class="fw-semibold mb-1">
+                            Subject Performance Trends
+                        </h6>
+
+                        <p class="small text-muted mb-3">
+                            Each graph tracks a subject's individual scores
+                            across published terms with verifiable class history.
+                        </p>
+
+                        <div class="row g-3">
+                            {% for chart in group.subject_charts %}
+                                <div class="col-12 col-lg-6">
+                                    <div class="border rounded p-2 h-100">
+                                        <div class="d-flex align-items-center flex-wrap gap-2 mb-3">
+                                            <h6 class="fw-semibold mb-0">
+                                                {{ chart.name }}
+                                            </h6>
+                                        
+                                            {% if chart.trend == "IMPROVING" %}
+                                                <span class="badge bg-success">Improving</span>
+                                            {% elif chart.trend == "DECLINING" %}
+                                                <span class="badge bg-danger">Declining</span>
+                                            {% elif chart.trend == "STABLE" %}
+                                                <span class="badge bg-secondary">Stable</span>
+                                            {% elif chart.trend == "FLUCTUATING" %}
+                                                <span class="badge bg-warning text-dark">Fluctuating</span>
+                                            {% else %}
+                                                <span class="badge bg-secondary">Insufficient data</span>
+                                            {% endif %}
+                                        </div>
+
+                                        <div class="w-100">
+                                            <svg
+                                                viewBox="0 0 640 215"
+                                                role="img"
+                                                aria-label="{{ chart.name }} performance trend for {{ group.session.name }}"
+                                                style="width: 100%; height: auto;"
+                                            >
+                                                <title>
+                                                    {{ chart.name }} performance trend
+                                                </title>
+
+                                                <g fill="none" stroke="#dee2e6" stroke-width="1">
+                                                    <line x1="70" y1="15" x2="570" y2="15" />
+                                                    <line x1="70" y1="57.5" x2="570" y2="57.5" />
+                                                    <line x1="70" y1="100" x2="570" y2="100" />
+                                                    <line x1="70" y1="142.5" x2="570" y2="142.5" />
+                                                    <line x1="70" y1="185" x2="570" y2="185" />
+                                                </g>
+                                                
+                                                <g fill="currentColor" font-size="10" text-anchor="end">
+                                                    <text x="60" y="19">100%</text>
+                                                    <text x="60" y="61.5">75%</text>
+                                                    <text x="60" y="104">50%</text>
+                                                    <text x="60" y="146.5">25%</text>
+                                                    <text x="60" y="189">0%</text>
+                                                </g>
+                                                
+                                                <g fill="none" stroke="#8c1d27" stroke-width="2.5"
+                                                   stroke-linecap="round" stroke-linejoin="round">
+                                                    {% for segment in chart.segments %}
+                                                        <polyline points="{{ segment }}" />
+                                                    {% endfor %}
+                                                </g>
+                                                
+                                                <g fill="#ffc837" stroke="#8c1d27" stroke-width="1.5">
+                                                    {% for point in chart.points %}
+                                                        <circle
+                                                            cx="{{ point.x }}"
+                                                            cy="{{ point.y }}"
+                                                            r="4"
+                                                        >
+                                                            <title>
+                                                                {{ point.label }}: {{ point.percentage }}%
+                                                            </title>
+                                                        </circle>
+                                                    {% endfor %}
+                                                </g>
+                                                
+                                                <g fill="currentColor" font-size="11" text-anchor="middle">
+                                                    {% for label in group.chart.labels %}
+                                                        <text x="{{ label.x }}" y="205">
+                                                            {{ label.label }}
+                                                        </text>
+                                                    {% endfor %}
+                                                </g>
+
+                                            </svg>
+                                        </div>
+                                    </div>
+                                </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                {% endif %}
+
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th scope="col">Term</th>
+                                <th scope="col">Cumulative Performance</th>
+                                <th scope="col">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for point in group.points %}
+                                <tr>
+                                    <td>{{ point.term.get_name_display }}</td>
+
+                                    <td>
+                                        {% if point.status == "ELIGIBLE" %}
+                                            <strong>{{ point.percentage }}%</strong>
+                                        {% else %}
+                                            <span class="text-muted">Not available</span>
+                                        {% endif %}
+                                    </td>
+
+                                    <td>
+                                        {% if point.status == "ELIGIBLE" %}
+                                            <span class="badge bg-success">Available</span>
+                                        {% elif point.status == "UNPUBLISHED" %}
+                                            <span class="badge bg-warning text-dark">Awaiting publication</span>
+                                        {% elif point.status == "INSUFFICIENT_DATA" %}
+                                            <span class="badge bg-secondary">Insufficient data</span>
+                                        {% else %}
+                                            <span class="badge bg-secondary">History unavailable</span>
+                                        {% endif %}
+
+                                        {% if point.reason %}
+                                            <div class="small text-muted mt-1">
+                                                {{ point.reason }}
+                                            </div>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        {% endfor %}
+    {% else %}
+        <div class="alert alert-info" role="status">
+            No completed, dated academic terms are available to display yet.
+        </div>
+    {% endif %}
+
+</div>
+
+{% endblock %}

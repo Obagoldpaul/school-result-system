@@ -27,6 +27,8 @@ from students.services import (
     get_student_class_at_term_end,
     get_student_term_performance_eligibility,
     get_student_cumulative_performance,
+    get_student_term_subject_performance,
+    classify_performance_trend,
 )
 from django.core.management import call_command
 from django.core.management.base import CommandError
@@ -1189,7 +1191,33 @@ class StudentClassChangeServiceTests(TestCase):
             end_date=date(2026, 11, 22),
         )
 
-        
+    def test_performance_trend_is_improving(self):
+        result = classify_performance_trend([60, 65, 72])
+        self.assertEqual(result, "IMPROVING")
+
+    def test_performance_trend_is_declining(self):
+        result = classify_performance_trend([80, 75, 68])
+        self.assertEqual(result, "DECLINING")
+
+    def test_performance_trend_is_stable(self):
+        result = classify_performance_trend([70, 71, 69])
+        self.assertEqual(result, "STABLE")
+
+    def test_performance_trend_is_fluctuating(self):
+        result = classify_performance_trend([60, 68, 62])
+        self.assertEqual(result, "FLUCTUATING")
+
+    def test_performance_trend_requires_two_values(self):
+        result = classify_performance_trend([70])
+        self.assertEqual(result, "INSUFFICIENT_DATA")
+
+    def test_performance_trend_ignores_missing_values(self):
+        result = classify_performance_trend([60, None, 65])
+        self.assertEqual(result, "IMPROVING")
+
+    def test_performance_trend_uses_three_point_threshold(self):
+        result = classify_performance_trend([60, 62, 63])
+        self.assertEqual(result, "STABLE")
         
         
     def set_history_timestamp(self, history, timestamp):
@@ -1874,3 +1902,68 @@ class StudentClassChangeServiceTests(TestCase):
         self.assertEqual(result["status"], "UNVERIFIABLE")
         self.assertIsNone(result["percentage"])
         self.assertEqual(result["ineligible_term"], self.term)
+        
+    def test_term_subject_performance_returns_report_card_subject_scores(self):
+        first_term = self.create_two_performance_terms()
+
+        self.create_published_performance_allocations(first_term)
+        self.create_performance_scores(first_term)
+
+        result = get_student_term_subject_performance(
+            self.student,
+            first_term,
+        )
+
+        self.assertEqual(result["status"], "ELIGIBLE")
+        self.assertEqual(result["term"], first_term)
+
+        subjects = {
+            subject["subject_name"]: subject["percentage"]
+            for subject in result["subjects"]
+        }
+
+        self.assertEqual(
+            subjects,
+            {
+                self.subject_a.name: 60.0,
+                self.subject_b.name: 80.0,
+            },
+        )
+
+
+    def test_term_subject_performance_rejects_unpublished_term(self):
+        first_term = self.create_two_performance_terms()
+
+        self.create_performance_allocation(
+            self.subject_a,
+            status="PUBLISHED",
+            term=first_term,
+        )
+        self.create_performance_allocation(
+            self.subject_b,
+            status="DRAFT",
+            term=first_term,
+        )
+        self.create_performance_scores(first_term)
+
+        result = get_student_term_subject_performance(
+            self.student,
+            first_term,
+        )
+
+        self.assertEqual(result["status"], "UNPUBLISHED")
+        self.assertEqual(result["subjects"], [])
+
+
+    def test_term_subject_performance_returns_insufficient_data_without_scores(self):
+        first_term = self.create_two_performance_terms()
+
+        self.create_published_performance_allocations(first_term)
+
+        result = get_student_term_subject_performance(
+            self.student,
+            first_term,
+        )
+
+        self.assertEqual(result["status"], "INSUFFICIENT_DATA")
+        self.assertEqual(result["subjects"], [])

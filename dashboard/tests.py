@@ -14,6 +14,21 @@ from subjects.models import ClassSubject, Subject
 
 from .services import get_registered_subjects_for_student
 
+from datetime import timedelta
+from unittest.mock import patch
+
+from django.http import HttpResponse
+from django.utils import timezone
+
+from schools.models import (
+    Feature,
+    School,
+    SchoolRole,
+    Permission,
+    SchoolSubscription,
+    SubscriptionPackage,
+)
+
 
 User = get_user_model()
 
@@ -355,3 +370,299 @@ class CreateTermViewTests(TestCase):
             str(term.end_date),
             "2025-12-15",
         )
+        
+class StudentPerformanceViewTests(TestCase):
+
+    def setUp(self):
+        self.school = School.objects.create(
+            name="Performance Test School",
+            code="PTS001",
+            school_type=School.SchoolType.SECONDARY,
+        )
+
+        self.school_class = SchoolClass.objects.create(
+            school=self.school,
+            name="SS 1",
+            section=SchoolClass.Section.SENIOR_SECONDARY,
+        )
+
+        self.department = Department.objects.create(
+            school=self.school,
+            name="Science",
+        )
+
+        self.student_user = User.objects.create_user(
+            username="performance_student",
+            password="test-password",
+            school=self.school,
+            role=User.Role.STUDENT,
+        )
+
+        self.student = Student.objects.create(
+            user=self.student_user,
+            school_class=self.school_class,
+            department=self.department,
+            admission_number="PTS-PERF-001",
+        )
+
+        self.feature, _ = Feature.objects.get_or_create(
+            code="STUDENT_PORTAL",
+            defaults={
+                "name": "Student Portal",
+                "is_active": True,
+            },
+        )
+
+        self.package, _ = SubscriptionPackage.objects.get_or_create(
+            name=SubscriptionPackage.PackageType.BASIC,
+        )
+
+        self.package.features.add(self.feature)
+
+        SchoolSubscription.objects.create(
+            school=self.school,
+            package=self.package,
+            start_date=timezone.localdate(),
+            is_active=True,
+        )
+
+        self.session = AcademicSession.objects.create(
+            school=self.school,
+            name="2026/2027",
+        )
+
+    def test_student_can_access_own_performance_page(self):
+        completed_term = Term.objects.create(
+            session=self.session,
+            name=Term.TermName.FIRST,
+            start_date=timezone.localdate() - timedelta(days=30),
+            end_date=timezone.localdate() - timedelta(days=10),
+        )
+
+        self.client.force_login(self.student_user)
+
+        with patch(
+            "dashboard.views.get_student_cumulative_performance",
+            return_value={
+                "status": "INSUFFICIENT_DATA",
+                "term": completed_term,
+                "percentage": None,
+                "reason": "No recorded scores are available.",
+            },
+        ) as mock_performance:
+            response = self.client.get(
+                reverse("student_performance")
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "My Performance")
+        self.assertContains(response, "2026/2027")
+
+        mock_performance.assert_called_once_with(
+            self.student,
+            completed_term,
+        )
+    
+    def test_chart_plots_only_eligible_performance_and_breaks_gaps(self):
+        today = timezone.localdate()
+
+        first_term = Term.objects.create(
+            session=self.session,
+            name=Term.TermName.FIRST,
+            start_date=today - timedelta(days=90),
+            end_date=today - timedelta(days=80),
+        )
+
+        second_term = Term.objects.create(
+            session=self.session,
+            name=Term.TermName.SECOND,
+            start_date=today - timedelta(days=60),
+            end_date=today - timedelta(days=50),
+        )
+
+        third_term = Term.objects.create(
+            session=self.session,
+            name=Term.TermName.THIRD,
+            start_date=today - timedelta(days=30),
+            end_date=today - timedelta(days=20),
+        )
+
+        performance_results = {
+            first_term.pk: {
+                "status": "ELIGIBLE",
+                "term": first_term,
+                "percentage": 82.2,
+                "reason": "",
+            },
+            second_term.pk: {
+                "status": "UNPUBLISHED",
+                "term": second_term,
+                "percentage": None,
+                "reason": "Results are not fully published.",
+            },
+            third_term.pk: {
+                "status": "ELIGIBLE",
+                "term": third_term,
+                "percentage": 79.0,
+                "reason": "",
+            },
+        }
+
+        self.client.force_login(self.student_user)
+
+        with (
+            patch(
+                "dashboard.views.render",
+                return_value=HttpResponse("OK"),
+            ) as mock_render,
+            patch(
+                "dashboard.views.get_student_cumulative_performance",
+                side_effect=lambda student, term: performance_results[
+                    term.pk
+                ],
+            ),
+        ):
+            response = self.client.get(
+                reverse("student_performance")
+            )
+
+        self.assertEqual(response.status_code, 200)
+
+        context = mock_render.call_args.args[2]
+        chart = context["performance_sessions"][0]["chart"]
+
+        self.assertEqual(len(chart["labels"]), 3)
+        self.assertEqual(len(chart["points"]), 2)
+
+        self.assertEqual(
+            [point["percentage"] for point in chart["points"]],
+            [82.2, 79.0],
+        )
+
+        self.assertEqual(
+            chart["segments"],
+            [],
+            "The graph must not connect eligible points across an unavailable term.",
+        )
+
+        self.assertTrue(chart["has_data"])
+
+    def test_non_student_cannot_access_performance_page(self):
+        teacher_user = User.objects.create_user(
+            username="performance_teacher",
+            password="test-password",
+            school=self.school,
+            role=User.Role.TEACHER,
+        )
+
+        self.client.force_login(teacher_user)
+
+        response = self.client.get(
+            reverse("student_performance")
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_student_without_profile_cannot_access_page(self):
+        user = User.objects.create_user(
+            username="student_without_profile",
+            password="test-password",
+            school=self.school,
+            role=User.Role.STUDENT,
+        )
+
+        self.client.force_login(user)
+
+        response = self.client.get(
+            reverse("student_performance")
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_only_completed_dated_terms_are_included(self):
+        today = timezone.localdate()
+
+        completed_term = Term.objects.create(
+            session=self.session,
+            name=Term.TermName.FIRST,
+            start_date=today - timedelta(days=30),
+            end_date=today - timedelta(days=10),
+        )
+
+        Term.objects.create(
+            session=self.session,
+            name=Term.TermName.SECOND,
+            start_date=today - timedelta(days=5),
+            end_date=today,
+        )
+
+        Term.objects.create(
+            session=self.session,
+            name=Term.TermName.THIRD,
+            start_date=today + timedelta(days=5),
+            end_date=today + timedelta(days=20),
+        )
+
+        previous_session = AcademicSession.objects.create(
+            school=self.school,
+            name="2025/2026",
+        )
+
+        Term.objects.create(
+            session=previous_session,
+            name=Term.TermName.FIRST,
+        )
+
+        self.client.force_login(self.student_user)
+
+        with (
+            patch(
+                "dashboard.views.render",
+                return_value=HttpResponse("OK"),
+            ) as mock_render,
+            patch(
+                "dashboard.views.get_student_cumulative_performance",
+                side_effect=lambda student, term: {
+                    "status": "INSUFFICIENT_DATA",
+                    "term": term,
+                    "percentage": None,
+                },
+            ) as mock_performance,
+        ):
+            response = self.client.get(
+                reverse("student_performance")
+            )
+
+        self.assertEqual(response.status_code, 200)
+
+        mock_performance.assert_called_once_with(
+            self.student,
+            completed_term,
+        )
+
+        context = mock_render.call_args.args[2]
+
+        self.assertEqual(
+            len(context["performance_sessions"]),
+            1,
+        )
+
+        self.assertEqual(
+            context["performance_sessions"][0]["points"][0]["term"],
+            completed_term,
+        )
+
+    def test_student_without_active_subscription_cannot_access_page(self):
+        subscription = SchoolSubscription.objects.get(
+            school=self.school
+        )
+        subscription.is_active = False
+        subscription.save(update_fields=["is_active"])
+
+        self.client.force_login(self.student_user)
+
+        response = self.client.get(
+            reverse("student_performance")
+        )
+
+        self.assertEqual(response.status_code, 403)

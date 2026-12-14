@@ -9,6 +9,44 @@ from datetime import datetime, time
 
 from django.utils import timezone
 
+def classify_performance_trend(performances, threshold=3.0):
+    """
+    Classify performance changes across eligible term percentages.
+
+    Changes are measured in percentage points.
+    Missing values are ignored.
+    """
+    values = [
+        float(value)
+        for value in performances
+        if value is not None
+    ]
+
+    if len(values) < 2:
+        return "INSUFFICIENT_DATA"
+
+    increases = []
+    decreases = []
+
+    for previous, current in zip(values, values[1:]):
+        change = current - previous
+
+        if change >= threshold:
+            increases.append(change)
+        elif change <= -threshold:
+            decreases.append(change)
+
+    if increases and decreases:
+        return "FLUCTUATING"
+
+    if increases:
+        return "IMPROVING"
+
+    if decreases:
+        return "DECLINING"
+
+    return "STABLE"
+
 def get_student_class_at_term_end(student, term):
     """
     Determine the class a student belonged to at the end of a term.
@@ -114,6 +152,55 @@ def get_student_term_performance_eligibility(student, term):
     return {
         "status": "ELIGIBLE",
         "school_class": historical_class,
+        "reason": "",
+    }
+
+def get_student_term_subject_performance(student, term):
+    """
+    Return individual subject performance for one term.
+
+    Uses the official report-card subject grouping and only
+    includes results when historical placement and publication
+    eligibility are established.
+    """
+    eligibility = get_student_term_performance_eligibility(
+        student,
+        term,
+    )
+
+    if eligibility["status"] != "ELIGIBLE":
+        return {
+            "status": eligibility["status"],
+            "term": term,
+            "subjects": [],
+            "reason": eligibility["reason"],
+        }
+
+    from scores.reports import get_report_card_rows
+
+    report_rows = get_report_card_rows(student, term)
+
+    if not report_rows:
+        return {
+            "status": "INSUFFICIENT_DATA",
+            "term": term,
+            "subjects": [],
+            "reason": "No recorded subject scores are available.",
+        }
+
+    subjects = [
+        {
+            "subject_name": row["subject_name"],
+            "code": row["code"],
+            "percentage": round(float(row["total_score"]), 1),
+        }
+        for row in report_rows
+    ]
+
+    return {
+        "status": "ELIGIBLE",
+        "term": term,
+        "subjects": subjects,
         "reason": "",
     }
 
