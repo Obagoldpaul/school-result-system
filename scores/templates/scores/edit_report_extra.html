@@ -1,16 +1,143 @@
 {% extends 'base.html' %}
-{% block title %}Edit Remarks{% endblock %}
+
+{% block title %}Edit Report Remarks & Behaviour{% endblock %}
+
 {% block content %}
-<h1>Remarks & Attendance: {{ student.user.get_full_name }} ({{ term }})</h1>
-<form method="POST">
-    {% csrf_token %}
-    <input type="hidden" name="next" value="{{ return_url }}">
-    {{ form.as_p }}
-    <button type="submit">Save</button>
-</form>
-<p>
-    <a href="{% url 'report_card' student.id term.id %}?next={{ return_url|urlencode }}">
-        Back to report card
-    </a>
-</p>
+<style>
+    .remarks-page {
+        max-width: 850px;
+        margin: 35px auto;
+        padding: 0 15px;
+    }
+
+    .remarks-header {
+        margin-bottom: 25px;
+    }
+
+    .remarks-header h2 {
+        font-weight: 700;
+        margin-bottom: 8px;
+    }
+
+    .remarks-header p {
+        color: #6c757d;
+        margin-bottom: 0;
+    }
+
+    .remarks-card {
+        background: #fff;
+        border: 1px solid #e5e7eb;
+        border-radius: 12px;
+        padding: 28px;
+        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.04);
+    }
+
+    .remarks-card form p {
+        margin-bottom: 22px;
+    }
+
+    .remarks-card label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 8px;
+    }
+
+    .remarks-card textarea,
+    .remarks-card select,
+    .remarks-card input {
+        width: 100%;
+        max-width: 100%;
+        padding: 10px 12px;
+        border: 1px solid #ced4da;
+        border-radius: 7px;
+        background: #fff;
+    }
+
+    .remarks-card textarea {
+        min-height: 110px;
+        resize: vertical;
+    }
+
+    .remarks-card input[type="radio"],
+    .remarks-card input[type="checkbox"] {
+        width: auto;
+    }
+
+    .remarks-actions {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        margin-top: 28px;
+        flex-wrap: wrap;
+    }
+
+    .remarks-actions a {
+        text-decoration: none;
+        font-weight: 600;
+    }
+
+    .remarks-save {
+        background: #8C1D27;
+        color: #fff;
+        border: none;
+        border-radius: 7px;
+        padding: 11px 24px;
+        font-weight: 600;
+    }
+
+    .remarks-save:hover {
+        background: #701720;
+        color: #fff;
+    }
+
+    @media (max-width: 576px) {
+        .remarks-card {
+            padding: 20px 16px;
+        }
+
+        .remarks-actions {
+            flex-direction: column-reverse;
+            align-items: stretch;
+        }
+
+        .remarks-actions a,
+        .remarks-save {
+            text-align: center;
+            width: 100%;
+        }
+    }
+</style>
+
+<div class="remarks-page">
+
+    <div class="remarks-header">
+        <h2>Edit Report Remarks & Behaviour</h2>
+        <p>
+            {{ student.user.get_full_name }}
+            <span class="mx-1">·</span>
+            {{ term }}
+        </p>
+    </div>
+
+    <div class="remarks-card">
+        <form method="POST">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ return_url }}">
+
+            {{ form.as_p }}
+
+            <div class="remarks-actions">
+                <a href="{% url 'report_card' student.id term.id %}?next={{ return_url|urlencode }}">
+                    &larr; Back to report card
+                </a>
+
+                <button type="submit" class="remarks-save">
+                    Save Changes
+                </button>
+            </div>
+        </form>
+    </div>
+
+</div>
 {% endblock %}
