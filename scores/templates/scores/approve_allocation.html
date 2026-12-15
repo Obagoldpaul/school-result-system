@@ -80,6 +80,7 @@
         </button>
     </form>
 
+    {% if can_return_for_correction %}
     <form
         method="POST"
         action="{% url 'return_allocation' allocation.id %}{% if current_query %}?{{ current_query }}{% endif %}"
@@ -92,6 +93,7 @@
             Return to Teacher for Correction
         </button>
     </form>
+    {% endif %}
 
 </div>
 

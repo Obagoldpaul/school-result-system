@@ -1592,6 +1592,128 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
             response.url,
         )
 
+    def test_management_can_return_submitted_allocation_for_correction(self):
+        self.grant(self.review_permission)
+
+        self.allocation.status = SubjectAllocation.Status.SUBMITTED
+        self.allocation.save(update_fields=["status"])
+
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse(
+                "return_allocation",
+                kwargs={"allocation_id": self.allocation.id},
+            )
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        self.allocation.refresh_from_db()
+        self.assertEqual(
+            self.allocation.status,
+            SubjectAllocation.Status.DRAFT,
+        )
+
+    def test_management_can_return_approved_allocation_for_correction(self):
+        self.grant(self.publish_permission)
+
+        self.allocation.status = SubjectAllocation.Status.APPROVED
+        self.allocation.save(update_fields=["status"])
+
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse(
+                "return_allocation",
+                kwargs={"allocation_id": self.allocation.id},
+            )
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        self.allocation.refresh_from_db()
+        self.assertEqual(
+            self.allocation.status,
+            SubjectAllocation.Status.DRAFT,
+        )
+
+    def test_return_allocation_rejects_published_allocation(self):
+        self.grant(self.review_permission)
+        self.grant(self.approve_permission)
+        self.grant(self.publish_permission)
+
+        self.allocation.status = SubjectAllocation.Status.PUBLISHED
+        self.allocation.save(update_fields=["status"])
+
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse(
+                "return_allocation",
+                kwargs={"allocation_id": self.allocation.id},
+            )
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+        self.allocation.refresh_from_db()
+        self.assertEqual(
+            self.allocation.status,
+            SubjectAllocation.Status.PUBLISHED,
+        )
+
+    def test_return_allocation_rejects_permission_from_wrong_stage(self):
+        self.grant(self.approve_permission)
+
+        self.allocation.status = SubjectAllocation.Status.SUBMITTED
+        self.allocation.save(update_fields=["status"])
+
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse(
+                "return_allocation",
+                kwargs={"allocation_id": self.allocation.id},
+            )
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+        self.allocation.refresh_from_db()
+        self.assertEqual(
+            self.allocation.status,
+            SubjectAllocation.Status.SUBMITTED,
+        )
+
+    def test_teacher_cannot_return_submitted_allocation_even_with_review_permission(self):
+        self.grant(self.review_permission)
+
+        teacher_user = self.teacher1.user
+        teacher_user.school_role = self.role
+        teacher_user.save(update_fields=["school_role"])
+
+        self.allocation.status = SubjectAllocation.Status.SUBMITTED
+        self.allocation.save(update_fields=["status"])
+
+        self.client.force_login(teacher_user)
+
+        response = self.client.post(
+            reverse(
+                "return_allocation",
+                kwargs={"allocation_id": self.allocation.id},
+            )
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+        self.allocation.refresh_from_db()
+        self.assertEqual(
+            self.allocation.status,
+            SubjectAllocation.Status.SUBMITTED,
+        )
+
+
 class ScoreEntryEligibilityTests(ScorePermissionTestMixin, TestCase):
 
     def setUp(self):

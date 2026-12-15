@@ -73,6 +73,17 @@
     <button type="submit">Mark as Reviewed</button>
 </form>
 
+{% if can_return_for_correction %}
+<form
+    method="POST"
+    action="{% url 'return_allocation' allocation.id %}{% if current_query %}?{{ current_query }}{% endif %}"
+    onsubmit="return confirm('Return these results to the teacher for correction?');"
+>
+    {% csrf_token %}
+    <button type="submit">Return to Teacher for Correction</button>
+</form>
+{% endif %}
+
 <p>
     <a href="{% url 'select_allocation' %}">Back to list</a>
 </p>

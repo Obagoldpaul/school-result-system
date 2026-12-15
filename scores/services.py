@@ -157,19 +157,28 @@ def approve_allocation_results(allocation, user=None):
         log_activity(user, f"{user} approved {allocation.subject} - {allocation.school_class}")
 
 def ensure_can_return_allocation(user, allocation):
-    from accounts.permissions import can_approve_scores, user_has_permission
+    from accounts.permissions import is_management, user_has_permission
+
+    required_permissions = {
+        SubjectAllocation.Status.SUBMITTED: "scores.review",
+        SubjectAllocation.Status.REVIEWED: "scores.approve",
+        SubjectAllocation.Status.APPROVED: "scores.publish",
+    }
+
+    required_permission = required_permissions.get(allocation.status)
+
+    if not required_permission:
+        raise PermissionDenied(
+            "Only Submitted, Reviewed, or Approved results can be returned."
+        )
 
     if (
-        not can_approve_scores(user, allocation)
-        or not user_has_permission(user, "scores.approve")
+        not is_management(user)
+        or allocation.school_class.school_id != user.school_id
+        or not user_has_permission(user, required_permission)
     ):
         raise PermissionDenied(
             "You cannot return these results."
-        )
-
-    if allocation.status != SubjectAllocation.Status.REVIEWED:
-        raise PermissionDenied(
-            "Only Reviewed results can be returned."
         )
 
 def return_allocation_for_correction(allocation, user=None):

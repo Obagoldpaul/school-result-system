@@ -109,7 +109,7 @@
         <input type="hidden" name="class" value="{{ selected_class }}">
         {% endif %}
 
-        <button type="submit">
+        <button type="submit" class="btn btn-primary">
             Publish All Approved Results
         </button>
     </form>
@@ -132,21 +132,68 @@
             <td>{{ a.term }}</td>
             <td>{{ a.get_status_display }}</td>
             <td>
-                <a href="{% url 'enter_scores' a.id %}">Enter/View Scores</a>
+                <a
+                    href="{% url 'enter_scores' a.id %}"
+                    class="btn btn-sm btn-outline-primary me-1 mb-1"
+                >
+                    Enter/View Scores
+                </a>
+
                 {% if a.status == 'DRAFT' %}
-                | <a href="{% url 'submit_allocation' a.id %}?{{ current_query }}" onclick="return confirm('Submit these scores for review? You will not be able to edit them afterward.')">Submit for Review</a>
+                    <a
+                        href="{% url 'submit_allocation' a.id %}?{{ current_query }}"
+                        class="btn btn-sm btn-warning me-1 mb-1"
+                        onclick="return confirm('Submit these scores for review? You will not be able to edit them afterward.')"
+                    >
+                        Submit for Review
+                    </a>
+
                 {% elif a.status == 'SUBMITTED' %}
-                | <a href="{% url 'review_allocation' a.id %}?{{ current_query }}">Review</a>
+                    <a
+                        href="{% url 'review_allocation' a.id %}?{{ current_query }}"
+                        class="btn btn-sm btn-info me-1 mb-1"
+                    >
+                        Review
+                    </a>
+
                 {% elif a.status == 'REVIEWED' %}
                     {% if can_approve_results %}
-                    | <a href="{% url 'approve_allocation' a.id %}?{{ current_query }}">Approve</a>
+                        <a
+                            href="{% url 'approve_allocation' a.id %}?{{ current_query }}"
+                            class="btn btn-sm btn-success me-1 mb-1"
+                        >
+                            Approve
+                        </a>
                     {% endif %}
+
                 {% elif a.status == 'APPROVED' %}
                     {% if can_publish_results %}
-                    | <a href="{% url 'publish_allocation' a.id %}?{{ current_query }}" onclick="return confirm('Publish these results? Students will be able to see them.')">Publish</a>
+                        <a
+                            href="{% url 'publish_allocation' a.id %}?{{ current_query }}"
+                            class="btn btn-sm btn-primary me-1 mb-1"
+                            onclick="return confirm('Publish these results? Students will be able to see them.')"
+                        >
+                            Publish
+                        </a>
+
+                        <form
+                            method="POST"
+                            action="{% url 'return_allocation' a.id %}{% if current_query %}?{{ current_query }}{% endif %}"
+                            class="d-inline"
+                            onsubmit="return confirm('Return these results to the teacher for correction?');"
+                        >
+                            {% csrf_token %}
+                            <button
+                                type="submit"
+                                class="btn btn-sm btn-outline-danger me-1 mb-1"
+                            >
+                                Return for Correction
+                            </button>
+                        </form>
                     {% endif %}
+
                 {% elif a.status == 'PUBLISHED' %}
-                <span style="color: #1a5c1a; font-weight: 600;">✓ Published</span>
+                    <span class="text-success fw-semibold">✓ Published</span>
                 {% endif %}
             </td>
         </tr>

@@ -23,6 +23,7 @@ from accounts.permissions import (
     can_edit_report_extra,
     can_approve_scores,
     can_publish_scores,
+    is_management,
 )
 from django.core.exceptions import PermissionDenied
 from django.db.models import F, Q
@@ -387,6 +388,11 @@ def review_allocation(request, allocation_id):
         {
             'allocation': allocation,
             'student_score_pairs': student_score_pairs,
+            'current_query': request.GET.urlencode(),
+            'can_return_for_correction': (
+                is_management(request.user)
+                and user_has_permission(request.user, "scores.review")
+            ),
         }
     )
 
@@ -426,12 +432,15 @@ def approve_allocation(request, allocation_id):
             'allocation': allocation,
             'student_score_pairs': student_score_pairs,
             'current_query': request.GET.urlencode(),
+            'can_return_for_correction': (
+                is_management(request.user)
+                and user_has_permission(request.user, "scores.approve")
+            ),
         }
     )
 
 @staff_required
 @login_required
-@school_permission_required("scores.approve")
 @require_POST
 def return_allocation(request, allocation_id):
     allocation = get_object_or_404(
