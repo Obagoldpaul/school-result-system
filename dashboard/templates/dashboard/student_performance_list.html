@@ -96,6 +96,63 @@
                         </tbody>
                     </table>
                 </div>
+                
+                {% if students.paginator.num_pages > 1 %}
+                    <div class="d-flex flex-column flex-md-row justify-content-between align-items-center mt-4 gap-3">
+
+                        <div class="text-muted">
+                            Showing {{ students.start_index }}–{{ students.end_index }}
+                            of {{ students.paginator.count }} students
+                        </div>
+
+                        <nav aria-label="Student performance pagination">
+                            <ul class="pagination mb-0">
+
+                                {% if students.has_previous %}
+                                    <li class="page-item">
+                                        <a class="page-link"
+                                        href="{% querystring page=students.previous_page_number %}">
+                                            Previous
+                                        </a>
+                                    </li>
+                                {% else %}
+                                    <li class="page-item disabled">
+                                        <span class="page-link">Previous</span>
+                                    </li>
+                                {% endif %}
+
+                                {% for page_number in students.paginator.page_range %}
+                                    {% if page_number == students.number %}
+                                        <li class="page-item active">
+                                            <span class="page-link">{{ page_number }}</span>
+                                        </li>
+                                    {% else %}
+                                        <li class="page-item">
+                                            <a class="page-link"
+                                            href="{% querystring page=page_number %}">
+                                                {{ page_number }}
+                                            </a>
+                                        </li>
+                                    {% endif %}
+                                {% endfor %}
+
+                                {% if students.has_next %}
+                                    <li class="page-item">
+                                        <a class="page-link"
+                                        href="{% querystring page=students.next_page_number %}">
+                                            Next
+                                        </a>
+                                    </li>
+                                {% else %}
+                                    <li class="page-item disabled">
+                                        <span class="page-link">Next</span>
+                                    </li>
+                                {% endif %}
+
+                            </ul>
+                        </nav>
+                    </div>
+                {% endif %}
 
             {% else %}
                 <div class="text-center py-5">

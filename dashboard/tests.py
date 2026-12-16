@@ -540,6 +540,202 @@ class StudentPerformanceViewTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 403)
+        
+    def test_management_student_list_is_paginated(self):
+        for index in range(1, 26):
+            student_user = User.objects.create_user(
+                username=f"performance_page_student_{index}",
+                password="test-password",
+                school=self.school,
+                role=User.Role.STUDENT,
+            )
+
+            Student.objects.create(
+                user=student_user,
+                school_class=self.school_class,
+                admission_number=f"PTS-PAGE-{index:03d}",
+            )
+
+        management_user = User.objects.create_user(
+            username="performance_pagination_admin",
+            password="test-password",
+            school=self.school,
+            role=User.Role.ADMIN,
+        )
+
+        self.client.force_login(management_user)
+
+        first_page = self.client.get(
+            reverse("student_performance")
+        )
+
+        second_page = self.client.get(
+            reverse("student_performance"),
+            {"page": 2},
+        )
+
+        self.assertEqual(first_page.status_code, 200)
+        self.assertEqual(second_page.status_code, 200)
+
+        self.assertEqual(len(first_page.context["students"]), 25)
+        self.assertEqual(len(second_page.context["students"]), 1)
+
+        self.assertEqual(
+            first_page.context["students"].paginator.count,
+            26,
+        )
+        
+    def test_management_class_filter_is_preserved_in_pagination(self):
+        for index in range(1, 26):
+            student_user = User.objects.create_user(
+                username=f"filtered_page_student_{index}",
+                password="test-password",
+                school=self.school,
+                role=User.Role.STUDENT,
+            )
+
+            Student.objects.create(
+                user=student_user,
+                school_class=self.school_class,
+                admission_number=f"PTS-FILTER-{index:03d}",
+            )
+
+        another_class = SchoolClass.objects.create(
+            school=self.school,
+            name="SS 2",
+            section=SchoolClass.Section.SENIOR_SECONDARY,
+        )
+
+        another_user = User.objects.create_user(
+            username="unfiltered_performance_student",
+            password="test-password",
+            school=self.school,
+            role=User.Role.STUDENT,
+        )
+
+        Student.objects.create(
+            user=another_user,
+            school_class=another_class,
+            admission_number="PTS-OTHER-001",
+        )
+
+        management_user = User.objects.create_user(
+            username="performance_filter_admin",
+            password="test-password",
+            school=self.school,
+            role=User.Role.ADMIN,
+        )
+
+        self.client.force_login(management_user)
+
+        response = self.client.get(
+            reverse("student_performance"),
+            {
+                "class_id": self.school_class.id,
+                "page": 2,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.context["students"]), 1)
+
+        self.assertEqual(
+            response.context["selected_class_id"],
+            str(self.school_class.id),
+        )
+
+        self.assertEqual(
+            response.context["students"].paginator.count,
+            26,
+        )
+
+        self.assertNotContains(
+            response,
+            "unfiltered_performance_student",
+        )
+
+        self.assertContains(
+            response,
+            f"class_id={self.school_class.id}&amp;page=1",
+        )
+        
+    def test_class_teacher_student_list_is_paginated(self):
+        for index in range(1, 26):
+            student_user = User.objects.create_user(
+                username=f"teacher_page_student_{index}",
+                password="test-password",
+                school=self.school,
+                role=User.Role.STUDENT,
+            )
+
+            Student.objects.create(
+                user=student_user,
+                school_class=self.school_class,
+                admission_number=f"PTS-TEACHER-{index:03d}",
+            )
+
+        another_class = SchoolClass.objects.create(
+            school=self.school,
+            name="SS 2",
+            section=SchoolClass.Section.SENIOR_SECONDARY,
+        )
+
+        another_user = User.objects.create_user(
+            username="outside_assigned_class_student",
+            password="test-password",
+            school=self.school,
+            role=User.Role.STUDENT,
+        )
+
+        Student.objects.create(
+            user=another_user,
+            school_class=another_class,
+            admission_number="PTS-OUTSIDE-001",
+        )
+
+        teacher_user = User.objects.create_user(
+            username="performance_pagination_teacher",
+            password="test-password",
+            school=self.school,
+            role=User.Role.TEACHER,
+        )
+
+        Teacher.objects.create(
+            user=teacher_user,
+            staff_id="PTS-STAFF-PAGE",
+            is_class_teacher=True,
+            assigned_class=self.school_class,
+            is_active=True,
+        )
+
+        self.client.force_login(teacher_user)
+
+        first_page = self.client.get(
+            reverse("student_performance")
+        )
+
+        second_page = self.client.get(
+            reverse("student_performance"),
+            {"page": 2},
+        )
+
+        self.assertEqual(first_page.status_code, 200)
+        self.assertEqual(second_page.status_code, 200)
+
+        self.assertEqual(len(first_page.context["students"]), 25)
+        self.assertEqual(len(second_page.context["students"]), 1)
+
+        self.assertEqual(
+            second_page.context["students"].paginator.count,
+            26,
+        )
+
+        self.assertNotContains(
+            second_page,
+            "outside_assigned_class_student",
+        )
+        
+    
 
     def test_student_can_access_own_performance_page(self):
         completed_term = Term.objects.create(

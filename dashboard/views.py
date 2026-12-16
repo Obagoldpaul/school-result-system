@@ -8,6 +8,7 @@ from academics.models import AcademicSession, Term
 from accounts.permissions import is_management
 from accounts.permissions import school_permission_required
 from subjects.models import ClassSubject, Subject
+from django.core.paginator import Paginator
 
 from .services import (
     build_dashboard,
@@ -697,6 +698,10 @@ def student_performance(request):
             "user__last_name",
             "user__first_name",
         )
+        
+        students = Paginator(students, 25).get_page(
+            request.GET.get("page")
+        )
 
         return render(
             request,
@@ -729,6 +734,10 @@ def student_performance(request):
         ).order_by(
             "user__last_name",
             "user__first_name",
+        )
+        
+        students = Paginator(students, 25).get_page(
+            request.GET.get("page")
         )
 
         return render(
