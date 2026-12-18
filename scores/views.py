@@ -291,6 +291,7 @@ def enter_scores(request, allocation_id):
                 allocation,
                 students,
                 request.POST,
+                request.user,
             )
 
             messages.success(

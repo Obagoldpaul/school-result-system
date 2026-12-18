@@ -6,7 +6,7 @@ from students.models import Student
 from .models import Score
 from .exceptions import ScoreValidationError
 from dashboard.services import get_registered_subjects_for_student
-
+from activitylog.models import log_activity
 
 
 def build_report_card_context(student, term):
@@ -28,7 +28,7 @@ def build_report_card_context(student, term):
 
     class_results = get_class_results(student.school_class, term)
     position = next((r['position'] for r in class_results if r['student'].id == student.id), '-')
-    
+
     days_present, days_school_opened = get_attendance_summary(
     student,
     term
@@ -51,7 +51,7 @@ def build_report_card_context(student, term):
     'school_settings': SchoolSettings.load(
         student.user.school
     ),
-    
+
     'days_present': days_present,
     'days_school_opened': days_school_opened,
     'days_absent': days_absent,
@@ -246,7 +246,7 @@ def get_students_for_allocation(allocation):
 
 
 
-def save_scores(allocation, students, post_data):
+def save_scores(allocation, students, post_data, user):
     """
     Saves scores entered for all students in an allocation.
     Validates CA and Exam scores before saving.
@@ -279,6 +279,22 @@ def save_scores(allocation, students, post_data):
                 f"Exam score for {student} must be between 0 and 60."
             )
 
+        existing_score = Score.objects.filter(
+            student=student,
+            subject=allocation.subject,
+            term=allocation.term,
+        ).first()
+
+        was_created = existing_score is None
+
+        was_updated = (
+            existing_score is not None
+            and (
+                existing_score.ca_score != ca_value
+                or existing_score.exam_score != exam_value
+            )
+        )
+
         score, created = Score.objects.update_or_create(
             student=student,
             subject=allocation.subject,
@@ -292,6 +308,19 @@ def save_scores(allocation, students, post_data):
 
         score.full_clean()
         score.save()
+
+        if was_created:
+            log_activity(
+                user,
+                f"{user} entered scores for {student} - "
+                f"{allocation.subject} ({allocation.school_class})",
+            )
+        elif was_updated:
+            log_activity(
+                user,
+                f"{user} updated scores for {student} - "
+                f"{allocation.subject} ({allocation.school_class})",
+            )
 
 
 def get_student_score_pairs(allocation, students):

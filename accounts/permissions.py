@@ -289,9 +289,9 @@ def can_edit_allocation(user, allocation):
     # ==========================
 
     if is_management(user):
-        return user_has_permission(
-            user,
-            "scores.change_score",
+        return (
+            allocation.status == allocation.Status.DRAFT
+            and user_has_permission(user, "scores.enter")
         )
 
     # ==========================

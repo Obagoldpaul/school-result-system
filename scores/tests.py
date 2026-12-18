@@ -6,6 +6,7 @@ from .models import Score
 from academics.models import SchoolSettings
 from datetime import date
 from unittest.mock import patch
+from activitylog.models import ActivityLog
 
 from accounts.models import User
 from schools.models import (
@@ -22,6 +23,7 @@ from students.models import SchoolClass
 from teachers.models import Teacher
 from subjects.models import Subject, ClassSubject
 from allocations.models import SubjectAllocation
+from accounts.permissions import can_edit_allocation
 
 
 class ScorePermissionTestMixin:
@@ -93,7 +95,7 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
             "School One",
             "SCORE001",
         )
-        
+
         SchoolSettings.objects.create(
             school=self.school1,
             school_name="School One",
@@ -103,11 +105,11 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
             "School Two",
             "SCORE002",
         )
-        
+
         self.package = SubscriptionPackage.objects.get(
             name=SubscriptionPackage.PackageType.BASIC,
         )
-        
+
         self.advanced_reporting_feature, _ = Feature.objects.get_or_create(
             code="ADVANCED_REPORTING",
             defaults={
@@ -206,8 +208,8 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
 
     def grant(self, permission):
         self.role.permissions.add(permission)
-        
-    
+
+
     def create_selector_allocation(
         self,
         school_class,
@@ -231,7 +233,7 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
 
         teacher.user.school_role = self.role
         teacher.user.save(update_fields=["school_role"])
-        
+
         ClassSubject.objects.get_or_create(
             school_class=self.class1,
             subject=self.subject1,
@@ -252,7 +254,7 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
         self.client.logout()
 
         return allocation_ids
-    
+
     def test_class_teacher_sees_all_allocations_for_assigned_class(self):
         self.subject1.level = Subject.SubjectLevel.PRIMARY
         self.subject1.save(update_fields=["level"])
@@ -475,7 +477,7 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
             foreign_term,
             response.context["terms"],
         )
-    
+
     def test_management_can_return_reviewed_allocation_for_correction(self):
         self.grant(self.approve_permission)
 
@@ -530,8 +532,8 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
         )
         self.assertEqual(score.ca_score, 30)
         self.assertEqual(score.exam_score, 50)
-    
-    
+
+
     def test_return_allocation_denied_without_approval_permission(self):
         self.allocation.status = SubjectAllocation.Status.REVIEWED
         self.allocation.save(update_fields=["status"])
@@ -546,7 +548,7 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
         )
 
         self.assertEqual(response.status_code, 403)
-        
+
     def test_return_allocation_denies_cross_school_access(self):
         self.grant(self.approve_permission)
 
@@ -581,8 +583,8 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
         )
 
         self.assertEqual(response.status_code, 404)
-        
-    
+
+
     def test_return_allocation_rejects_unreviewed_allocation(self):
         self.grant(self.approve_permission)
 
@@ -605,7 +607,7 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
             self.allocation.status,
             SubjectAllocation.Status.DRAFT,
         )
-    
+
     def test_scores_view_permission_denies_without_permission(self):
         self.client.force_login(self.user)
 
@@ -644,7 +646,7 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
             self.allocation.status,
             SubjectAllocation.Status.REVIEWED,
         )
-        
+
     def test_scores_enter_permission_allows_enter_scores(self):
         self.grant(self.enter_permission)
 
@@ -681,6 +683,70 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
             403,
         )
 
+
+    def test_management_can_edit_draft_allocation_with_enter_permission(self):
+        self.grant(self.enter_permission)
+
+        self.assertTrue(
+            can_edit_allocation(self.user, self.allocation)
+        )
+
+    def test_management_cannot_edit_without_enter_permission(self):
+        self.assertFalse(
+            can_edit_allocation(self.user, self.allocation)
+        )
+
+    def test_management_cannot_edit_non_draft_allocations(self):
+        self.grant(self.enter_permission)
+
+        restricted_statuses = [
+            SubjectAllocation.Status.SUBMITTED,
+            SubjectAllocation.Status.REVIEWED,
+            SubjectAllocation.Status.APPROVED,
+            SubjectAllocation.Status.PUBLISHED,
+        ]
+
+        for status in restricted_statuses:
+            with self.subTest(status=status):
+                self.allocation.status = status
+
+                self.assertFalse(
+                    can_edit_allocation(self.user, self.allocation)
+                )
+
+    def test_management_cannot_edit_another_schools_allocation(self):
+        self.grant(self.enter_permission)
+
+        teacher2 = self.create_teacher(
+            self.school2,
+            "scoreteacher2",
+            "SCORE-T002",
+        )
+
+        class2 = self.create_class(
+            self.school2,
+            "Primary 1",
+        )
+
+        subject2 = self.create_subject(
+            self.school2,
+            "Mathematics",
+            "SCORE-M002",
+        )
+
+        term2 = self.create_term(self.school2)
+
+        other_allocation = SubjectAllocation.objects.create(
+            teacher=teacher2,
+            subject=subject2,
+            school_class=class2,
+            term=term2,
+        )
+
+        self.assertFalse(
+            can_edit_allocation(self.user, other_allocation)
+        )
+
     def test_scores_submit_permission_denies_without_permission(self):
         self.client.force_login(self.user)
 
@@ -696,6 +762,98 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
         self.assertEqual(
             response.status_code,
             403,
+        )
+
+
+    def test_management_can_post_and_save_scores_for_draft_allocation(self):
+        self.grant(self.enter_permission)
+
+        from subjects.models import ClassSubject
+
+        student_user = self.create_user(
+            self.school1,
+            "management_entry_student",
+            User.Role.STUDENT,
+        )
+
+        student = Student.objects.create(
+            user=student_user,
+            school_class=self.class1,
+            admission_number="MGMT-ENTRY-001",
+        )
+
+        # Mathematics must be a Primary subject for Primary 1.
+        self.subject1.level = Subject.SubjectLevel.PRIMARY
+        self.subject1.save(update_fields=["level"])
+
+        # Assign Mathematics to the student's class.
+        ClassSubject.objects.create(
+            school_class=self.class1,
+            subject=self.subject1,
+        )
+
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse(
+                "enter_scores",
+                kwargs={"allocation_id": self.allocation.id},
+            ),
+            {
+                f"ca_{student.id}": "32",
+                f"exam_{student.id}": "55",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        score = Score.objects.get(
+            student=student,
+            subject=self.subject1,
+            term=self.term1,
+        )
+
+        self.assertEqual(score.ca_score, 32)
+        self.assertEqual(score.exam_score, 55)
+        self.assertEqual(score.recorded_by, self.teacher1)
+
+        creation_log = ActivityLog.objects.filter(
+            user=self.user,
+            description__contains="entered scores",
+        ).latest("created_at")
+
+        self.assertIn(str(student), creation_log.description)
+
+        # Update the existing scores.
+        update_response = self.client.post(
+            reverse(
+                "enter_scores",
+                kwargs={"allocation_id": self.allocation.id},
+            ),
+            {
+                f"ca_{student.id}": "35",
+                f"exam_{student.id}": "58",
+            },
+        )
+
+        self.assertEqual(update_response.status_code, 302)
+
+        score.refresh_from_db()
+
+        self.assertEqual(score.ca_score, 35)
+        self.assertEqual(score.exam_score, 58)
+
+        update_log = ActivityLog.objects.filter(
+            user=self.user,
+            description__contains="updated scores",
+        ).latest("created_at")
+
+        self.assertIn(str(student), update_log.description)
+
+        self.allocation.refresh_from_db()
+        self.assertEqual(
+            self.allocation.status,
+            SubjectAllocation.Status.DRAFT,
         )
 
     def test_scores_review_permission_denies_without_permission(self):
@@ -748,8 +906,8 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
             response.status_code,
             403,
         )
-        
-        
+
+
 
     def test_inactive_class_excluded_from_score_allocation_selection(self):
         self.grant(self.view_permission)
@@ -835,7 +993,7 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
             response.status_code,
             200,
         )
-        
+
     def test_scores_are_preserved_when_class_is_deactivated(self):
         """Deactivating a class must not delete its existing scores."""
         student_user = self.create_user(
@@ -919,7 +1077,7 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
             )
 
             self.assertEqual(response.status_code, 200)
-        
+
     def test_student_report_term_selector_uses_actual_academic_chronology(self):
         student_user = self.create_user(
             self.school1,
@@ -990,7 +1148,7 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
             foreign_term,
             response.context["terms"],
         )
-    
+
     def test_inactive_class_allows_existing_allocation_submission(self):
         """An existing allocation can still be submitted after class deactivation."""
         self.grant(self.submit_permission)
@@ -1101,7 +1259,7 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
             self.allocation.status,
             SubjectAllocation.Status.PUBLISHED,
         )
-        
+
     @patch("scores.views.HTML")
     @patch("scores.views.get_template")
     @patch("scores.views.services.build_report_card_context")
@@ -1206,7 +1364,7 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
 
         self.assertTrue(rendered_context["bulk_mode"])
         mock_html.return_value.write_pdf.assert_called_once()
-        
+
     def test_bulk_report_cards_pdf_requires_scores_view_permission(self):
         self.package.features.add(self.advanced_reporting_feature)
 
@@ -1242,7 +1400,7 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
         )
 
         self.assertEqual(response.status_code, 403)
-        
+
     def test_bulk_report_cards_pdf_rejects_foreign_school_class_and_term(self):
         self.grant(self.view_permission)
         self.package.features.add(self.advanced_reporting_feature)
@@ -1278,7 +1436,7 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
             )
         )
         self.assertEqual(response.status_code, 404)
-    
+
     def test_bulk_report_cards_pdf_restricts_class_teacher_to_assigned_class(self):
         self.grant(self.view_permission)
         self.package.features.add(self.advanced_reporting_feature)
@@ -1310,7 +1468,7 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
         )
 
         self.assertEqual(response.status_code, 403)
-        
+
     def test_bulk_report_cards_pdf_redirects_when_class_has_no_active_students(self):
         self.grant(self.view_permission)
         self.package.features.add(self.advanced_reporting_feature)
@@ -1337,7 +1495,7 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
                 f"&term={self.term1.id}"
             ),
         )
-        
+
     def test_class_results_shows_bulk_report_button_without_scores(self):
         self.grant(self.view_permission)
 
@@ -1382,8 +1540,8 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
                 },
             ),
         )
-                    
-            
+
+
     def test_staff_report_card_preserves_filtered_class_results_return_url(self):
         self.grant(self.view_permission)
 
@@ -1432,7 +1590,7 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
             school_class=self.class1,
             admission_number="STUDENTRETURN001",
         )
-        
+
         self.allocation.status = SubjectAllocation.Status.PUBLISHED
         self.allocation.save(update_fields=["status"])
 
@@ -1913,7 +2071,7 @@ class ScoreEntryEligibilityTests(ScorePermissionTestMixin, TestCase):
 
         self.assertNotIn(self.student_a, students)
         self.assertIn(self.student_b, students)
-    
+
 class ReportCardCalculationTests(ScorePermissionTestMixin, TestCase):
     def setUp(self):
         self.school = self.create_school(
@@ -1935,7 +2093,7 @@ class ReportCardCalculationTests(ScorePermissionTestMixin, TestCase):
             school_class=self.school_class,
             admission_number="RPT-001",
         )
-        
+
         self.teacher = self.create_teacher(
             self.school,
             "report_test_teacher",
@@ -1946,7 +2104,7 @@ class ReportCardCalculationTests(ScorePermissionTestMixin, TestCase):
             school=self.school,
             name="2026/2027",
         )
-        
+
         self.first_term = Term.objects.create(
             session=self.session,
             name=Term.TermName.FIRST,
@@ -1990,7 +2148,7 @@ class ReportCardCalculationTests(ScorePermissionTestMixin, TestCase):
             code="MATH",
             level=Subject.SubjectLevel.PRIMARY,
         )
-        
+
         ClassSubject.objects.create(
             school_class=self.school_class,
             subject=self.child_one,
@@ -2045,7 +2203,7 @@ class ReportCardCalculationTests(ScorePermissionTestMixin, TestCase):
                 subject__in=[self.child_one, self.child_two],
             ).exists()
         )
-        
+
     def test_report_card_combines_child_subjects_into_one_parent_row(self):
         self.add_score(self.child_one, self.first_term, 10, 40)
         self.add_score(self.child_two, self.first_term, 20, 60)
