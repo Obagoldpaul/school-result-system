@@ -752,29 +752,53 @@ def edit_report_extra(request, student_id, term_id):
         student=student,
         term=term,
     )
+    
+    report_context = services.build_report_card_context(
+        student,
+        term,
+    )
+
+    generated_principal_remark = services.get_principal_remark(
+        report_context["overall_percentage"],
+        extra.principal_remark,
+    )
+
+    generated_remarks = set(services.PRINCIPAL_REMARKS.values())
 
     if request.method == 'POST':
+        post_data = request.POST.copy()
+
+        posted_remark = post_data.get("principal_remark", "")
+
+        if (
+            has_principal_remark_permission
+            and posted_remark in ("", *generated_remarks)
+            and extra.principal_remark in ("", *generated_remarks)
+        ):
+            post_data["principal_remark"] = generated_principal_remark
+
         form = ReportCardExtraForm(
-            request.POST,
+            post_data,
             instance=extra,
             user=request.user,
         )
 
         if form.is_valid():
             form.save()
-
             return redirect(
                 f"{reverse('report_card', kwargs={
                     'student_id': student.id,
                     'term_id': term.id,
                 })}?{urlencode({'next': return_url})}"
             )
-
     else:
         form = ReportCardExtraForm(
             instance=extra,
             user=request.user,
         )
+
+        if "principal_remark" in form.fields:
+            form.initial["principal_remark"] = generated_principal_remark
 
     return render(
         request,
@@ -866,6 +890,10 @@ def report_card(request, student_id, term_id):
         request,
         student,
     )
+    context["principal_remark"] = services.get_principal_remark(
+        context["overall_percentage"],
+        extra.principal_remark if extra else "",
+    )
 
     return render(request, 'scores/report_card.html', context)
 
@@ -880,6 +908,10 @@ def report_card_pdf(request, student_id, term_id):
     extra = ReportCardExtra.objects.filter(student=student, term=term).first()
     context = services.build_report_card_context(student, term)
     context.update({'student': student, 'term': term, 'extra': extra})
+    context["principal_remark"] = services.get_principal_remark(
+        context["overall_percentage"],
+        extra.principal_remark if extra else "",
+    )
 
     template = get_template('scores/report_card.html')
     html_string = template.render(context, request=request)
@@ -949,14 +981,20 @@ def class_report_cards_pdf(request, class_id, term_id):
 
         context = services.build_report_card_context(student, term)
 
+        extra = ReportCardExtra.objects.filter(
+            student=student,
+            term=term,
+        ).first()
+
         reports.append({
             **context,
             "student": student,
             "term": term,
-            "extra": ReportCardExtra.objects.filter(
-                student=student,
-                term=term,
-            ).first(),
+            "extra": extra,
+            "principal_remark": services.get_principal_remark(
+                context["overall_percentage"],
+                extra.principal_remark if extra else "",
+            ),
         })
 
     template = get_template("scores/class_report_cards_pdf.html")

@@ -1,8 +1,12 @@
 from django.test import TestCase
 from django.urls import reverse
 from students.models import Student, Department
-from .services import get_students_for_allocation
-from .models import Score
+from .services import (
+    get_students_for_allocation,
+    get_principal_remark,
+)
+from django.http import HttpResponse
+from .models import Score, ReportCardExtra
 from academics.models import SchoolSettings
 from datetime import date
 from unittest.mock import patch
@@ -24,6 +28,104 @@ from teachers.models import Teacher
 from subjects.models import Subject, ClassSubject
 from allocations.models import SubjectAllocation
 from accounts.permissions import can_edit_allocation
+
+class PrincipalRemarkTests(TestCase):
+
+    def test_principal_remark_percentage_boundaries(self):
+        test_cases = [
+            (
+                0,
+                "This is not your best result. Work harder for a better result next term.",
+            ),
+            (
+                49.9,
+                "This is not your best result. Work harder for a better result next term.",
+            ),
+            (
+                50,
+                "An average result. You need to improve on your performance.",
+            ),
+            (
+                59.9,
+                "An average result. You need to improve on your performance.",
+            ),
+            (
+                60,
+                "A satisfactory result. You still need to work hard.",
+            ),
+            (
+                69.9,
+                "A satisfactory result. You still need to work hard.",
+            ),
+            (
+                70,
+                "An excellent result. Keep it up.",
+            ),
+            (
+                100,
+                "An excellent result. Keep it up.",
+            ),
+        ]
+
+        for percentage, expected_remark in test_cases:
+            with self.subTest(percentage=percentage):
+                self.assertEqual(
+                    get_principal_remark(percentage),
+                    expected_remark,
+                )
+
+    def test_generated_remark_updates_when_percentage_band_changes(self):
+        previous_remark = get_principal_remark(45)
+
+        updated_remark = get_principal_remark(
+            65,
+            previous_remark,
+        )
+
+        self.assertEqual(
+            updated_remark,
+            "A satisfactory result. You still need to work hard.",
+        )
+
+    def test_generated_remark_updates_across_all_bands(self):
+        previous_remark = ""
+
+        percentages = [45, 55, 65, 75]
+
+        expected_remarks = [
+            "This is not your best result. Work harder for a better result next term.",
+            "An average result. You need to improve on your performance.",
+            "A satisfactory result. You still need to work hard.",
+            "An excellent result. Keep it up.",
+        ]
+
+        for percentage, expected_remark in zip(
+            percentages,
+            expected_remarks,
+        ):
+            with self.subTest(percentage=percentage):
+                previous_remark = get_principal_remark(
+                    percentage,
+                    previous_remark,
+                )
+
+                self.assertEqual(
+                    previous_remark,
+                    expected_remark,
+                )
+
+    def test_manually_customised_remark_is_preserved(self):
+        custom_remark = (
+            "Paul has demonstrated excellent leadership "
+            "and consistent academic improvement."
+        )
+
+        result = get_principal_remark(
+            35,
+            custom_remark,
+        )
+
+        self.assertEqual(result, custom_remark)
 
 
 class ScorePermissionTestMixin:
@@ -1300,6 +1402,14 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
             ),
         ]
 
+        custom_principal_remark = "A manually customised principal remark."
+
+        ReportCardExtra.objects.create(
+            student=students[0],
+            term=self.term1,
+            principal_remark=custom_principal_remark,
+        )
+
         # This student must not appear in the combined PDF.
         inactive_user = self.create_user(
             self.school1,
@@ -1314,7 +1424,9 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
             is_active=False,
         )
 
-        mock_build_context.return_value = {}
+        mock_build_context.return_value = {
+            "overall_percentage": 65,
+        }
 
         mock_template = mock_get_template.return_value
         mock_template.render.return_value = "<html>Combined reports</html>"
@@ -1352,6 +1464,7 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
         self.assertEqual(mock_build_context.call_count, 2)
 
         rendered_context = mock_template.render.call_args.args[0]
+
         report_students = [
             report["student"]
             for report in rendered_context["reports"]
@@ -1360,6 +1473,21 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
         self.assertEqual(
             {student.id for student in report_students},
             {student.id for student in students},
+        )
+
+        reports_by_student_id = {
+            report["student"].id: report
+            for report in rendered_context["reports"]
+        }
+
+        self.assertEqual(
+            reports_by_student_id[students[0].id]["principal_remark"],
+            custom_principal_remark,
+        )
+
+        self.assertEqual(
+            reports_by_student_id[students[1].id]["principal_remark"],
+            "A satisfactory result. You still need to work hard.",
         )
 
         self.assertTrue(rendered_context["bulk_mode"])
@@ -1699,6 +1827,64 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
             f"next={return_url.replace('/', '%2F').replace('?', '%3F').replace('&', '%26').replace('=', '%3D')}",
             response.url,
         )
+        
+    def test_edit_report_extra_cannot_change_principal_remark_without_permission(self):
+        self.grant(self.view_permission)
+
+        teacher_remark_permission = Permission.objects.create(
+            code="reports.teacher_remark",
+            name="Edit Teacher Remark",
+            module="Reports",
+        )
+        self.grant(teacher_remark_permission)
+
+        student_user = self.create_user(
+            self.school1,
+            "principalpermissionstudent",
+            User.Role.STUDENT,
+        )
+        student = Student.objects.create(
+            user=student_user,
+            school_class=self.class1,
+            admission_number="PRINCPERM001",    
+        )
+
+        existing_principal_remark = "Previously saved principal remark."
+
+        extra = ReportCardExtra.objects.create(
+            student=student,
+            term=self.term1,
+            principal_remark=existing_principal_remark,
+        )
+
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse(
+                "edit_report_extra",
+                kwargs={
+                    "student_id": student.id,
+                    "term_id": self.term1.id,
+                },
+            ),
+            {
+                "teacher_remark": "Making good progress.",
+                "principal_remark": "Unauthorised replacement.",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        extra.refresh_from_db()
+
+        self.assertEqual(
+            extra.principal_remark,
+            existing_principal_remark,
+        )
+        self.assertEqual(
+            extra.teacher_remark,
+            "Making good progress.",
+        )
 
     def test_edit_teacher_remark_preserves_return_url_after_saving(self):
         self.grant(self.view_permission)
@@ -1870,7 +2056,239 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
             self.allocation.status,
             SubjectAllocation.Status.SUBMITTED,
         )
+        
+    @patch("scores.views.render")
+    @patch("scores.views.services.build_report_card_context")
+    @patch("scores.views.services.check_report_card_access")
+    def test_report_card_displays_generated_principal_remark(
+        self,
+        mock_check_access,
+        mock_build_context,
+        mock_render,
+    ):
+        student_user = self.create_user(
+            self.school1,
+            "principalreportstudent",
+            User.Role.STUDENT,
+        )
+        student = Student.objects.create(
+            user=student_user,
+            school_class=self.class1,
+            admission_number="PRINCREPORT001",
+        )
 
+        mock_build_context.return_value = {
+            "overall_percentage": 65,
+        }
+        mock_render.return_value = HttpResponse()
+
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse(
+                "report_card",
+                kwargs={
+                    "student_id": student.id,
+                    "term_id": self.term1.id,
+                },
+            )
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        rendered_context = mock_render.call_args.args[2]
+
+        self.assertEqual(
+            rendered_context["principal_remark"],
+            "A satisfactory result. You still need to work hard.",
+        )
+        
+    @patch("scores.views.HTML")
+    @patch("scores.views.get_template")
+    @patch("scores.views.services.build_report_card_context")
+    @patch("scores.views.services.check_report_card_access")
+    def test_report_card_pdf_displays_generated_principal_remark(
+        self,
+        mock_check_access,
+        mock_build_context,
+        mock_get_template,
+        mock_html,
+    ):
+        self.package.features.add(self.advanced_reporting_feature)
+
+        student_user = self.create_user(
+            self.school1,
+            "principalpdfstudent",
+            User.Role.STUDENT,
+        )
+        student = Student.objects.create(
+            user=student_user,
+            school_class=self.class1,
+            admission_number="PRINCPDF001",
+        )
+
+        mock_build_context.return_value = {
+            "overall_percentage": 75,
+        }
+
+        mock_template = mock_get_template.return_value
+        mock_template.render.return_value = "<html>Report card</html>"
+
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse(
+                "report_card_pdf",
+                kwargs={
+                    "student_id": student.id,
+                    "term_id": self.term1.id,
+                },
+            )
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+
+        mock_get_template.assert_called_once_with(
+            "scores/report_card.html",
+        )
+
+        rendered_context = mock_template.render.call_args.args[0]
+
+        self.assertEqual(
+            rendered_context["principal_remark"],
+            "An excellent result. Keep it up.",
+        )
+
+        mock_html.return_value.write_pdf.assert_called_once()
+
+
+    @patch("scores.views.services.build_report_card_context")
+    def test_edit_report_extra_updates_previous_generated_principal_remark(
+        self,
+        mock_build_context,
+    ):
+        self.grant(self.view_permission)
+
+        principal_remark_permission = Permission.objects.create(
+            code="reports.principal_remark",
+            name="Edit Principal Remark",
+            module="Reports",
+        )
+        self.grant(principal_remark_permission)
+
+        student_user = self.create_user(
+            self.school1,
+            "principalupdate_student",
+            User.Role.STUDENT,
+        )
+        student = Student.objects.create(
+            user=student_user,
+            school_class=self.class1,
+            admission_number="PRINCIPALUPDATE001",
+        )
+
+        previous_remark = (
+            "This is not your best result. Work harder for a better result next term."
+        )
+
+        extra = ReportCardExtra.objects.create(
+            student=student,
+            term=self.term1,
+            principal_remark=previous_remark,
+        )
+
+        mock_build_context.return_value = {
+            "overall_percentage": 65,
+        }
+
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse(
+                "edit_report_extra",
+                kwargs={
+                    "student_id": student.id,
+                    "term_id": self.term1.id,
+                },
+            ),
+            {
+                "principal_remark": previous_remark,
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        extra.refresh_from_db()
+
+        self.assertEqual(
+            extra.principal_remark,
+            "A satisfactory result. You still need to work hard.",
+        )
+        
+    
+    @patch("scores.views.services.build_report_card_context")
+    def test_edit_report_extra_generates_remark_when_submitted_value_is_blank(
+        self,
+        mock_build_context,
+    ):
+        self.grant(self.view_permission)
+
+        principal_remark_permission = Permission.objects.create(
+            code="reports.principal_remark",
+            name="Edit Principal Remark",
+            module="Reports",
+        )
+        self.grant(principal_remark_permission)
+
+        student_user = self.create_user(
+            self.school1,
+            "principalblank_student",
+            User.Role.STUDENT,
+        )
+        student = Student.objects.create(
+            user=student_user,
+            school_class=self.class1,
+            admission_number="PRINCIPALBLANK001",
+        )
+
+        previous_remark = (
+            "This is not your best result. Work harder for a better result next term."
+        )
+
+        extra = ReportCardExtra.objects.create(
+            student=student,
+            term=self.term1,
+            principal_remark=previous_remark,
+        )
+
+        mock_build_context.return_value = {
+            "overall_percentage": 65,
+        }
+
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse(
+                "edit_report_extra",
+                kwargs={
+                    "student_id": student.id,
+                    "term_id": self.term1.id,
+                },
+            ),
+            {
+                "principal_remark": "",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        extra.refresh_from_db()
+
+        self.assertEqual(
+            extra.principal_remark,
+            "A satisfactory result. You still need to work hard.",
+        )
 
 class ScoreEntryEligibilityTests(ScorePermissionTestMixin, TestCase):
 

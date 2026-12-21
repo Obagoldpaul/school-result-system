@@ -21,7 +21,7 @@
 
     {% for report in reports %}
         <div class="report-page">
-            {% include "scores/report/card_body.html" with student=report.student term=report.term extra=report.extra cumulative_rows=report.cumulative_rows relevant_terms=report.relevant_terms total=report.total marks_obtainable=report.marks_obtainable percentage=report.percentage overall_percentage=report.overall_percentage position=report.position school_settings=report.school_settings days_present=report.days_present days_school_opened=report.days_school_opened days_absent=report.days_absent bulk_mode=True %}
+            {% include "scores/report/card_body.html" with student=report.student term=report.term extra=report.extra cumulative_rows=report.cumulative_rows relevant_terms=report.relevant_terms total=report.total marks_obtainable=report.marks_obtainable percentage=report.percentage overall_percentage=report.overall_percentage position=report.position school_settings=report.school_settings days_present=report.days_present days_school_opened=report.days_school_opened days_absent=report.days_absent principal_remark=report.principal_remark bulk_mode=True %}
         </div>
     {% endfor %}
 

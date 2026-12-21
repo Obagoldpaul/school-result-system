@@ -58,6 +58,37 @@ def build_report_card_context(student, term):
     }
 
 
+PRINCIPAL_REMARKS = {
+    (0, 49.9): (
+        "This is not your best result. Work harder for a better result next term."
+    ),
+    (50, 59.9): (
+        "An average result. You need to improve on your performance."
+    ),
+    (60, 69.9): (
+        "A satisfactory result. You still need to work hard."
+    ),
+    (70, float("inf")): (
+        "An excellent result. Keep it up."
+    ),
+}
+
+
+def get_principal_remark(overall_percentage, existing_remark=""):
+    generated_remarks = set(PRINCIPAL_REMARKS.values())
+
+    # Preserve manually customised remarks.
+    if existing_remark and existing_remark not in generated_remarks:
+        return existing_remark
+
+    for (minimum, maximum), remark in PRINCIPAL_REMARKS.items():
+        if minimum <= overall_percentage <= maximum:
+            return remark
+
+    return PRINCIPAL_REMARKS[(0, 49.9)]
+
+
+
 def check_report_card_access(user, student, term):
     from .models import is_class_term_fully_published
 
