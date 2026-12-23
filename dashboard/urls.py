@@ -35,4 +35,9 @@ urlpatterns = [
     path('academic/session/<int:session_id>/set-current/', views.set_current_session, name='set_current_session',),
     path('academic/term/create/', views.create_term, name='create_term',),
     path('academic/term/<int:term_id>/set-current/', views.set_current_term, name='set_current_term',),
+    path(
+        'academic/term/<int:term_id>/toggle-publication/',
+        views.toggle_term_publication,
+        name='toggle_term_publication',
+    ),
 ]

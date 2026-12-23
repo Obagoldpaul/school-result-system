@@ -285,6 +285,27 @@
 
                                 {% endif %}
 
+                                <form method="post"
+                                    action="{% url 'toggle_term_publication' term.id %}"
+                                    style="display:inline;">
+
+                                    {% csrf_token %}
+
+                                    {% if term.is_published %}
+                                    <button type="submit"
+                                            class="btn btn-sm btn-outline-danger"
+                                            onclick="return confirm('Unpublish results for this term?');">
+                                        Unpublish Results
+                                    </button>
+                                    {% else %}
+                                    <button type="submit"
+                                            class="btn btn-sm btn-outline-success">
+                                        Publish Results
+                                    </button>
+                                    {% endif %}
+
+                                </form>
+
                             </td>
 
                         </tr>

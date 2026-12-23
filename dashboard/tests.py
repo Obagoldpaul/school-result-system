@@ -14,6 +14,8 @@ from subjects.models import ClassSubject, Subject
 from teachers.models import Teacher
 
 from .services import get_registered_subjects_for_student
+from allocations.models import SubjectAllocation
+from .services import build_dashboard
 
 from datetime import timedelta
 from unittest.mock import patch
@@ -371,6 +373,109 @@ class CreateTermViewTests(TestCase):
             str(term.end_date),
             "2025-12-15",
         )
+        
+    def test_management_user_can_publish_term_results(self):
+        term = Term.objects.create(
+            session=self.session,
+            name=Term.TermName.FIRST,
+            is_published=False,
+        )
+
+        response = self.client.post(
+            reverse("toggle_term_publication", args=[term.id])
+        )
+
+        term.refresh_from_db()
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(term.is_published)
+        self.assertEqual(
+            response.url,
+            f"{reverse('academic_management')}?session={self.session.id}",
+        )
+
+    def test_management_user_can_unpublish_term_results(self):
+        term = Term.objects.create(
+            session=self.session,
+            name=Term.TermName.FIRST,
+            is_published=True,
+        )
+
+        response = self.client.post(
+            reverse("toggle_term_publication", args=[term.id])
+        )
+
+        term.refresh_from_db()
+
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(term.is_published)
+
+    def test_user_without_academics_permission_cannot_toggle_publication(self):
+        teacher_user = User.objects.create_user(
+            username="term_publication_teacher",
+            password="test-password",
+            school=self.school,
+            role=User.Role.TEACHER,
+        )
+
+        term = Term.objects.create(
+            session=self.session,
+            name=Term.TermName.FIRST,
+        )
+
+        self.client.force_login(teacher_user)
+
+        response = self.client.post(
+            reverse("toggle_term_publication", args=[term.id])
+        )
+
+        term.refresh_from_db()
+
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(term.is_published)
+
+    def test_user_cannot_toggle_another_schools_term(self):
+        other_school = School.objects.create(
+            name="Another School",
+            code="TERMVIEW-002",
+        )
+
+        other_session = AcademicSession.objects.create(
+            school=other_school,
+            name="2025/2026",
+        )
+
+        other_term = Term.objects.create(
+            session=other_session,
+            name=Term.TermName.FIRST,
+        )
+
+        response = self.client.post(
+            reverse(
+                "toggle_term_publication",
+                args=[other_term.id],
+            )
+        )
+
+        other_term.refresh_from_db()
+
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(other_term.is_published)
+
+    def test_get_request_cannot_toggle_term_publication(self):
+        term = Term.objects.create(
+            session=self.session,
+            name=Term.TermName.FIRST,
+        )
+
+        response = self.client.get(
+            reverse("toggle_term_publication", args=[term.id])
+        )
+
+        term.refresh_from_db()
+
+        self.assertEqual(response.status_code, 405)
+        self.assertFalse(term.is_published)
         
 class StudentPerformanceViewTests(TestCase):
 
@@ -1305,3 +1410,181 @@ class StudentPerformanceViewTests(TestCase):
             "",
         )
         
+        
+
+class DashboardAllocationFilterTests(TestCase):
+
+    def setUp(self):
+        self.school = School.objects.create(
+            name="Dashboard Allocation Test School",
+            code="DASHALLOC-001",
+        )
+
+        self.session = AcademicSession.objects.create(
+            school=self.school,
+            name="2026/2027",
+        )
+
+        self.term = Term.objects.create(
+            session=self.session,
+            name=Term.TermName.FIRST,
+            is_current=True,
+        )
+
+        self.school_class = SchoolClass.objects.create(
+            school=self.school,
+            name="JSS 1",
+            section=SchoolClass.Section.JUNIOR_SECONDARY,
+        )
+
+        self.teacher_user = User.objects.create_user(
+            username="dashboard_allocation_teacher",
+            password="test-password",
+            school=self.school,
+            role=User.Role.TEACHER,
+        )
+
+        self.teacher = Teacher.objects.create(
+            user=self.teacher_user,
+            staff_id="DASH-T001",
+        )
+
+        self.management_user = User.objects.create_user(
+            username="dashboard_allocation_admin",
+            password="test-password",
+            school=self.school,
+            role=User.Role.ADMIN,
+        )
+
+        self.subject1 = self.create_subject(
+            "Dashboard Mathematics",
+            "DASH-MATH",
+        )
+
+        self.subject2 = self.create_subject(
+            "Dashboard English",
+            "DASH-ENG",
+        )
+
+        ClassSubject.objects.create(
+            school_class=self.school_class,
+            subject=self.subject1,
+        )
+
+        ClassSubject.objects.create(
+            school_class=self.school_class,
+            subject=self.subject2,
+        )
+
+    def create_subject(self, name, code):
+        return Subject.objects.create(
+            name=name,
+            code=code,
+            school=self.school,
+            level=Subject.SubjectLevel.SECONDARY,
+        )
+
+    def create_allocation(self, subject, status):
+        return SubjectAllocation.objects.create(
+            teacher=self.teacher,
+            subject=subject,
+            school_class=self.school_class,
+            term=self.term,
+            status=status,
+        )
+
+    def test_teacher_dashboard_excludes_unassigned_allocation(self):
+        active_allocation = self.create_allocation(
+            self.subject1,
+            SubjectAllocation.Status.DRAFT,
+        )
+
+        historical_allocation = self.create_allocation(
+            self.subject2,
+            SubjectAllocation.Status.DRAFT,
+        )
+
+        ClassSubject.objects.filter(
+            school_class=self.school_class,
+            subject=self.subject2,
+        ).delete()
+
+        context = build_dashboard(self.teacher_user)
+
+        self.assertQuerySetEqual(
+            context["my_allocations"].order_by("id"),
+            [active_allocation],
+        )
+
+        self.assertEqual(context["my_draft_count"], 1)
+
+        self.assertTrue(
+            SubjectAllocation.objects.filter(
+                pk=historical_allocation.pk
+            ).exists()
+        )
+
+    def test_class_teacher_dashboard_excludes_unassigned_pending_review(self):
+        self.teacher.is_class_teacher = True
+        self.teacher.assigned_class = self.school_class
+        self.teacher.save()
+
+        active_allocation = self.create_allocation(
+            self.subject1,
+            SubjectAllocation.Status.SUBMITTED,
+        )
+
+        historical_allocation = self.create_allocation(
+            self.subject2,
+            SubjectAllocation.Status.SUBMITTED,
+        )
+
+        ClassSubject.objects.filter(
+            school_class=self.school_class,
+            subject=self.subject2,
+        ).delete()
+
+        context = build_dashboard(self.teacher_user)
+
+        self.assertQuerySetEqual(
+            context["pending_review"].order_by("id"),
+            [active_allocation],
+        )
+
+        self.assertTrue(
+            SubjectAllocation.objects.filter(
+                pk=historical_allocation.pk
+            ).exists()
+        )
+
+    def test_management_dashboard_excludes_unassigned_allocations(self):
+        active_draft = self.create_allocation(
+            self.subject1,
+            SubjectAllocation.Status.DRAFT,
+        )
+
+        historical_draft = self.create_allocation(
+            self.subject2,
+            SubjectAllocation.Status.DRAFT,
+        )
+
+        ClassSubject.objects.filter(
+            school_class=self.school_class,
+            subject=self.subject2,
+        ).delete()
+
+        context = build_dashboard(self.management_user)
+
+        self.assertQuerySetEqual(
+            context["my_allocations"].order_by("id"),
+            [active_draft],
+        )
+
+        self.assertEqual(context["my_draft_count"], 1)
+        self.assertEqual(context["pending_submission_count"], 1)
+
+        self.assertTrue(
+            SubjectAllocation.objects.filter(
+                pk=historical_draft.pk
+            ).exists()
+        )

@@ -453,6 +453,7 @@ def build_dashboard(user):
                 .filter(
                     school_class=teacher.assigned_class,
                     school_class__school=school,
+                    school_class__classsubject__subject_id=F("subject_id"),
                 )
             )
 
@@ -631,6 +632,7 @@ def build_dashboard(user):
             SubjectAllocation.objects
             .filter(
                 school_class__school=school,
+                school_class__classsubject__subject_id=F("subject_id"),
             )
             .select_related(
                 "teacher",

@@ -21,6 +21,8 @@ from academics.utils import sort_sessions_chronologically
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.utils import timezone
+from django.urls import reverse
+from django.views.decorators.http import require_POST
 
 from academics.utils import (
     sort_sessions_chronologically,
@@ -328,6 +330,34 @@ def set_current_term(request, term_id):
     )
 
     return redirect("academic_management")
+
+@login_required
+@school_permission_required("academics.manage")
+@require_POST
+def toggle_term_publication(request, term_id):
+    term = get_object_or_404(
+        Term,
+        id=term_id,
+        session__school=request.user.school,
+    )
+
+    term.is_published = not term.is_published
+    term.save(update_fields=["is_published"])
+
+    if term.is_published:
+        messages.success(
+            request,
+            f"{term.get_name_display()} results have been published.",
+        )
+    else:
+        messages.success(
+            request,
+            f"{term.get_name_display()} results have been unpublished.",
+        )
+
+    return redirect(
+        f"{reverse('academic_management')}?session={term.session_id}"
+    )
 
 @login_required
 @school_permission_required("academics.manage")
