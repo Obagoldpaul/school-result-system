@@ -61,6 +61,7 @@ def get_report_card_rows(student, term):
     from students.services import get_student_class_at_term_end
     from subjects.models import ClassSubject
     from .models import Score
+    from allocations.models import SubjectAllocation
 
     historical_class = get_student_class_at_term_end(student, term)
 
@@ -70,11 +71,19 @@ def get_report_card_rows(student, term):
     assigned_subject_ids = ClassSubject.objects.filter(
         school_class=historical_class,
     ).values_list("subject_id", flat=True)
+    
+    published_subject_ids = SubjectAllocation.objects.filter(
+        school_class=historical_class,
+        term=term,
+        status=SubjectAllocation.Status.PUBLISHED,
+    ).values_list("subject_id", flat=True)
 
     all_scores = Score.objects.filter(
         student=student,
         term=term,
         subject_id__in=assigned_subject_ids,
+    ).filter(
+        subject_id__in=published_subject_ids,
     ).select_related(
         "subject",
         "subject__parent",
@@ -149,6 +158,30 @@ def get_cumulative_report_rows(student, term):
         ],
         key=get_term_order
     )
+    
+    from allocations.models import SubjectAllocation
+    from students.services import get_student_class_at_term_end
+
+    historical_class = get_student_class_at_term_end(student, term)
+
+    published_subject_names = set()
+
+    if historical_class is not None:
+        published_allocations = SubjectAllocation.objects.filter(
+            school_class=historical_class,
+            term=term,
+            status=SubjectAllocation.Status.PUBLISHED,
+        ).select_related(
+            "subject",
+            "subject__parent",
+        )
+
+        published_subject_names = {
+            allocation.subject.parent.name
+            if allocation.subject.parent_id
+            else allocation.subject.name
+            for allocation in published_allocations
+        }
 
     subject_totals = {}
     subject_code = {}
@@ -181,6 +214,9 @@ def get_cumulative_report_rows(student, term):
     rows = []
 
     for subject_name, term_scores in subject_totals.items():
+        
+        if subject_name not in published_subject_names:
+            continue
 
         term_values = [
             term_scores.get(t.id)

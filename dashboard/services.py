@@ -909,16 +909,7 @@ def build_dashboard(user):
             # RESULT PUBLICATION
             # --------------------------------------------------
 
-            from scores.models import (
-                is_class_term_fully_published
-            )
-
-            context[
-                "latest_result_published"
-            ] = is_class_term_fully_published(
-                student.school_class,
-                current_term,
-            )
+            context["latest_result_published"] = current_term.is_published
 
         else:
 

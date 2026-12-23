@@ -90,7 +90,6 @@ def get_principal_remark(overall_percentage, existing_remark=""):
 
 
 def check_report_card_access(user, student, term):
-    from .models import is_class_term_fully_published
 
     if not can_view_report(user, student):
         raise PermissionDenied(
@@ -104,12 +103,9 @@ def check_report_card_access(user, student, term):
 
     from accounts.permissions import is_student
 
-    if is_student(user) and not is_class_term_fully_published(
-        student.school_class,
-        term,
-    ):
+    if is_student(user) and not term.is_published:
         raise PermissionDenied(
-            "This term's results have not been fully published yet."
+            "This term's results have not been published yet."
         )
 
 

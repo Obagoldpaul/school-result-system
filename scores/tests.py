@@ -1721,6 +1721,9 @@ class ScorePermissionTests(ScorePermissionTestMixin, TestCase):
 
         self.allocation.status = SubjectAllocation.Status.PUBLISHED
         self.allocation.save(update_fields=["status"])
+        
+        self.term1.is_published = True
+        self.term1.save(update_fields=["is_published"])
 
         self.client.force_login(student_user)
 
@@ -2579,6 +2582,14 @@ class ReportCardCalculationTests(ScorePermissionTestMixin, TestCase):
             school_class=self.school_class,
             subject=self.maths,
         )
+        
+        for subject in [
+            self.child_one,
+            self.child_two,
+            self.maths,
+        ]:
+            self.create_published_allocation(subject, self.first_term)
+            self.create_published_allocation(subject, self.second_term)
 
     def add_score(self, subject, term, ca_score, exam_score):
         return Score.objects.create(
@@ -2674,3 +2685,125 @@ class ReportCardCalculationTests(ScorePermissionTestMixin, TestCase):
             rows_by_name["Mathematics"]["term_scores"],
             [80, None],
         )
+        
+    def test_student_can_access_published_term_with_no_published_subjects(self):
+        from scores.services import check_report_card_access
+
+        self.second_term.is_published = True
+        self.second_term.save(update_fields=["is_published"])
+
+        SubjectAllocation.objects.filter(
+            school_class=self.school_class,
+            term=self.second_term,
+        ).update(status=SubjectAllocation.Status.DRAFT)
+
+        check_report_card_access(
+            self.student.user,
+            self.student,
+            self.second_term,
+        )
+
+    def test_student_cannot_access_unpublished_term(self):
+        from django.core.exceptions import PermissionDenied
+        from scores.services import check_report_card_access
+
+        self.second_term.is_published = False
+        self.second_term.save(update_fields=["is_published"])
+
+        with self.assertRaises(PermissionDenied):
+            check_report_card_access(
+                self.student.user,
+                self.student,
+                self.second_term,
+            )
+    
+    def create_published_allocation(self, subject, term):
+        return SubjectAllocation.objects.create(
+            teacher=self.teacher,
+            subject=subject,
+            school_class=self.school_class,
+            term=term,
+            status=SubjectAllocation.Status.PUBLISHED,
+        )
+        
+    def test_unpublished_subject_scores_are_excluded_from_report_card(self):
+        unpublished_subject = Subject.objects.create(
+            school=self.school,
+            name="Agricultural Science",
+            code="AGR",
+            level=Subject.SubjectLevel.PRIMARY,
+        )
+        ClassSubject.objects.create(
+            school_class=self.school_class,
+            subject=unpublished_subject,
+        )
+        SubjectAllocation.objects.create(
+            teacher=self.teacher,
+            subject=unpublished_subject,
+            school_class=self.school_class,
+            term=self.first_term,
+            status=SubjectAllocation.Status.DRAFT,
+        )
+        self.add_score(unpublished_subject, self.first_term, 20, 60)
+
+        from scores.reports import get_report_card_rows
+
+        rows = get_report_card_rows(self.student, self.first_term)
+
+        self.assertNotIn(
+            "Agricultural Science",
+            [row["subject_name"] for row in rows],
+        )
+        self.assertTrue(
+            Score.objects.filter(
+                student=self.student,
+                subject=unpublished_subject,
+                term=self.first_term,
+            ).exists()
+        )
+        
+    def test_cumulative_report_excludes_subject_not_published_in_selected_term(self):
+        self.add_score(self.maths, self.first_term, 20, 60)
+
+        SubjectAllocation.objects.filter(
+            school_class=self.school_class,
+            subject=self.maths,
+            term=self.second_term,
+        ).update(status=SubjectAllocation.Status.DRAFT)
+
+        from scores.reports import get_cumulative_report_rows
+
+        rows, _ = get_cumulative_report_rows(
+            self.student,
+            self.second_term,
+        )
+
+        self.assertNotIn(
+            "Mathematics",
+            [row["subject_name"] for row in rows],
+        )
+        
+    def test_cumulative_report_ignores_scores_from_unpublished_historical_term(self):
+        self.add_score(self.maths, self.first_term, 20, 60)
+        self.add_score(self.maths, self.second_term, 20, 60)
+
+        SubjectAllocation.objects.filter(
+            school_class=self.school_class,
+            subject=self.maths,
+            term=self.first_term,
+        ).update(status=SubjectAllocation.Status.DRAFT)
+
+        from scores.reports import get_cumulative_report_rows
+
+        rows, _ = get_cumulative_report_rows(
+            self.student,
+            self.second_term,
+        )
+
+        maths_row = next(
+            row for row in rows
+            if row["subject_name"] == "Mathematics"
+        )
+
+        self.assertEqual(maths_row["term_scores"], [None, 80])
+        self.assertEqual(maths_row["average"], 80)
