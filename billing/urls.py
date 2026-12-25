@@ -89,6 +89,12 @@ urlpatterns = [
     ),
     
     path(
+        "fee-assignments/add-multiple/",
+        views.add_bulk_fee_assignment,
+        name="add_bulk_fee_assignment",
+    ),
+    
+    path(
         "fee-assignments/student-search/",
         views.fee_assignment_student_search,
         name="fee_assignment_student_search",

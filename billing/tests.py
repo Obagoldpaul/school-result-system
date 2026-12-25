@@ -550,7 +550,7 @@ class BillingConsistencyTests(TestCase):
             assignments,
         )
 
-    def test_optional_fee_is_excluded_when_student_opts_out(self):
+    def test_optional_fee_remains_included_when_student_opts_out(self):
         optional_category = FeeCategory.objects.create(
             school=self.school,
             name="Excursion Fee",
@@ -575,12 +575,12 @@ class BillingConsistencyTests(TestCase):
             self.term,
         )
 
-        self.assertNotIn(
+        self.assertIn(
             assignment,
             assignments,
         )
         
-    def test_billing_summary_preserves_totals_and_optional_fee_opt_out(self):
+    def test_billing_summary_includes_optional_fees_in_bills_but_not_expected_revenue_without_payment(self):
         second_user = User.objects.create_user(
             username="student-two",
             school=self.school,
@@ -641,16 +641,16 @@ class BillingConsistencyTests(TestCase):
 
         self.assertEqual(
             summary["outstanding"],
-            Decimal("185.00"),
+            Decimal("210.00"),
         )
         
         self.assertEqual(summary["total_collected"], Decimal("50.00"))
         self.assertEqual(summary["students_owing"], 2)
         self.assertEqual(
             summary["expected_revenue"],
-            Decimal("225.00"),
+            Decimal("200.00"),
         )
-        self.assertEqual(summary["collection_rate"], Decimal("22.22"))
+        self.assertEqual(summary["collection_rate"], Decimal("25.00"))
 
     def test_billing_summary_recorded_payment_owing_mode_preserves_outstanding(self):
         Payment.objects.create(
@@ -779,7 +779,7 @@ class BillingConsistencyTests(TestCase):
 
         students = [self.student, second_student]
 
-        with self.assertNumQueries(5):
+        with self.assertNumQueries(4):
             summary = get_current_term_billing_summary(
                 students,
                 self.term,
@@ -788,7 +788,7 @@ class BillingConsistencyTests(TestCase):
         self.assertEqual(summary["students_owing"], 2)
         self.assertEqual(
             summary["expected_revenue"],
-            Decimal("225.00"),
+            Decimal("200.00"),
         )
 
     def test_billing_summary_returns_zero_totals_for_no_students(self):
@@ -828,4 +828,653 @@ class BillingConsistencyTests(TestCase):
         self.assertEqual(
             summary["outstanding"],
             Decimal("150.00"),
+        )
+        
+    def test_optional_fee_is_counted_in_expected_revenue_after_payment_allocation(self):
+        optional_category = FeeCategory.objects.create(
+            school=self.school,
+            name="Excursion Fee",
+            category_type="OPTIONAL",
+        )
+
+        FeeAssignment.objects.create(
+            fee_category=optional_category,
+            term=self.term,
+            school_class=self.school_class,
+            amount=Decimal("25.00"),
+        )
+
+        payment = Payment.objects.create(
+            student=self.student,
+            term=self.term,
+            amount=Decimal("5.00"),
+            recorded_by=self.bursar,
+        )
+
+        PaymentAllocation.objects.create(
+            payment=payment,
+            fee_category=optional_category,
+            amount=Decimal("5.00"),
+        )
+
+        summary = get_current_term_billing_summary(
+            [self.student],
+            self.term,
+        )
+
+        self.assertEqual(
+            summary["expected_revenue"],
+            Decimal("125.00"),
+        )
+
+        self.assertEqual(
+            summary["outstanding"],
+            Decimal("120.00"),
+        )
+    
+    def test_term_financial_report_handles_unpaid_and_paid_optional_fees(self):
+        optional_category = FeeCategory.objects.create(
+            school=self.school,
+            name="Excursion Fee",
+            category_type="OPTIONAL",
+        )
+
+        FeeAssignment.objects.create(
+            fee_category=optional_category,
+            term=self.term,
+            school_class=self.school_class,
+            amount=Decimal("25.00"),
+        )
+
+        OptionalFeeEnrollment.objects.create(
+            fee_assignment=FeeAssignment.objects.get(
+                fee_category=optional_category,
+                term=self.term,
+            ),
+            student=self.student,
+            opted_in=False,
+        )
+
+        url = reverse("term_financial_report")
+
+        # Optional fee is visible but not yet included in expected revenue.
+        response = self.client.get(
+            url,
+            {
+                "session": self.term.session_id,
+                "term": self.term.id,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.context["expected_revenue"],
+            Decimal("100.00"),
+        )
+        self.assertEqual(
+            response.context["outstanding"],
+            Decimal("125.00"),
+        )
+
+        optional_row = next(
+            row for row in response.context["category_rows"]
+            if row["category"].id == optional_category.id
+        )
+        self.assertEqual(optional_row["expected"], Decimal("0.00"))
+        self.assertEqual(optional_row["balance"], Decimal("25.00"))
+
+        # A positive allocation makes the optional fee count as expected revenue.
+        payment = Payment.objects.create(
+            student=self.student,
+            term=self.term,
+            amount=Decimal("5.00"),
+            recorded_by=self.bursar,
+        )
+        PaymentAllocation.objects.create(
+            payment=payment,
+            fee_category=optional_category,
+            amount=Decimal("5.00"),
+        )
+
+        response = self.client.get(
+            url,
+            {
+                "session": self.term.session_id,
+                "term": self.term.id,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.context["expected_revenue"],
+            Decimal("125.00"),
+        )
+        self.assertEqual(
+            response.context["outstanding"],
+            Decimal("120.00"),
+        )
+        
+    def test_session_financial_report_handles_unpaid_and_paid_optional_fees(self):
+        optional_category = FeeCategory.objects.create(
+            school=self.school,
+            name="Excursion Fee",
+            category_type="OPTIONAL",
+        )
+
+        assignment = FeeAssignment.objects.create(
+            fee_category=optional_category,
+            term=self.term,
+            school_class=self.school_class,
+            amount=Decimal("25.00"),
+        )
+
+        OptionalFeeEnrollment.objects.create(
+            fee_assignment=assignment,
+            student=self.student,
+            opted_in=False,
+        )
+
+        url = reverse("session_financial_report")
+
+        # Optional fee remains visible but is excluded from expected revenue.
+        response = self.client.get(
+            url,
+            {"session": self.term.session_id},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.context["expected_revenue"],
+            Decimal("100.00"),
+        )
+        self.assertEqual(
+            response.context["outstanding"],
+            Decimal("125.00"),
+        )
+
+        optional_row = next(
+            row for row in response.context["category_rows"]
+            if row["category"].id == optional_category.id
+        )
+        self.assertEqual(optional_row["expected"], Decimal("0.00"))
+        self.assertEqual(optional_row["balance"], Decimal("25.00"))
+
+        # After a positive allocation, include the optional fee in expected revenue.
+        payment = Payment.objects.create(
+            student=self.student,
+            term=self.term,
+            amount=Decimal("5.00"),
+            recorded_by=self.bursar,
+        )
+        PaymentAllocation.objects.create(
+            payment=payment,
+            fee_category=optional_category,
+            amount=Decimal("5.00"),
+        )
+
+        response = self.client.get(
+            url,
+            {"session": self.term.session_id},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.context["expected_revenue"],
+            Decimal("125.00"),
+        )
+        self.assertEqual(
+            response.context["outstanding"],
+            Decimal("120.00"),
+        )
+
+        term_row = next(
+            row for row in response.context["term_rows"]
+            if row["term"].id == self.term.id
+        )
+        self.assertEqual(term_row["expected"], Decimal("125.00"))
+        
+    def create_optional_fee(self):
+        optional_category = FeeCategory.objects.create(
+            school=self.school,
+            name="Graduation Party",
+            category_type="OPTIONAL",
+        )
+        assignment = FeeAssignment.objects.create(
+            fee_category=optional_category,
+            term=self.term,
+            school_class=self.school_class,
+            amount=Decimal("25.00"),
+        )
+        return optional_category, assignment
+
+
+    def test_recording_optional_fee_payment_opts_student_in(self):
+        optional_category, assignment = self.create_optional_fee()
+
+        response = self.client.post(
+            reverse("record_payment", args=[self.student.id, self.term.id]),
+            {
+                "amount": "10.00",
+                "payment_method": "Cash",
+                "reference": "",
+                "note": "",
+                "form-TOTAL_FORMS": "1",
+                "form-INITIAL_FORMS": "0",
+                "form-MIN_NUM_FORMS": "0",
+                "form-MAX_NUM_FORMS": "1000",
+                "form-0-fee_category": str(optional_category.id),
+                "form-0-amount": "10.00",
+                "form-0-note": "",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        enrollment = OptionalFeeEnrollment.objects.get(
+            fee_assignment=assignment,
+            student=self.student,
+        )
+        self.assertTrue(enrollment.opted_in)
+
+        self.assertTrue(
+            PaymentAllocation.objects.filter(
+                payment__student=self.student,
+                fee_category=optional_category,
+                amount=Decimal("10.00"),
+            ).exists()
+        )
+
+
+    def test_editing_payment_removes_optional_opt_in_when_no_allocation_remains(self):
+        optional_category, assignment = self.create_optional_fee()
+
+        payment = Payment.objects.create(
+            student=self.student,
+            term=self.term,
+            amount=Decimal("10.00"),
+            payment_method="Cash",
+            recorded_by=self.bursar,
+        )
+        PaymentAllocation.objects.create(
+            payment=payment,
+            fee_category=optional_category,
+            amount=Decimal("10.00"),
+        )
+        OptionalFeeEnrollment.objects.create(
+            fee_assignment=assignment,
+            student=self.student,
+            opted_in=True,
+        )
+
+        response = self.client.post(
+            reverse("manage_payment_allocation", args=[payment.id]),
+            {
+                "form-TOTAL_FORMS": "1",
+                "form-INITIAL_FORMS": "1",
+                "form-MIN_NUM_FORMS": "0",
+                "form-MAX_NUM_FORMS": "1000",
+                "form-0-fee_category": str(self.category.id),
+                "form-0-amount": "10.00",
+                "form-0-note": "",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        enrollment = OptionalFeeEnrollment.objects.get(
+            fee_assignment=assignment,
+            student=self.student,
+        )
+        self.assertFalse(enrollment.opted_in)
+
+        self.assertFalse(
+            PaymentAllocation.objects.filter(
+                payment=payment,
+                fee_category=optional_category,
+            ).exists()
+        )
+        self.assertTrue(
+            PaymentAllocation.objects.filter(
+                payment=payment,
+                fee_category=self.category,
+                amount=Decimal("10.00"),
+            ).exists()
+        )
+
+
+    def test_editing_payment_keeps_optional_opt_in_if_another_payment_still_allocates_it(self):
+        optional_category, assignment = self.create_optional_fee()
+
+        first_payment = Payment.objects.create(
+            student=self.student,
+            term=self.term,
+            amount=Decimal("10.00"),
+            payment_method="Cash",
+            recorded_by=self.bursar,
+        )
+        PaymentAllocation.objects.create(
+            payment=first_payment,
+            fee_category=optional_category,
+            amount=Decimal("10.00"),
+        )
+
+        second_payment = Payment.objects.create(
+            student=self.student,
+            term=self.term,
+            amount=Decimal("10.00"),
+            payment_method="Cash",
+            recorded_by=self.bursar,
+        )
+        PaymentAllocation.objects.create(
+            payment=second_payment,
+            fee_category=optional_category,
+            amount=Decimal("10.00"),
+        )
+
+        enrollment = OptionalFeeEnrollment.objects.create(
+            fee_assignment=assignment,
+            student=self.student,
+            opted_in=True,
+        )
+
+        response = self.client.post(
+            reverse("manage_payment_allocation", args=[first_payment.id]),
+            {
+                "form-TOTAL_FORMS": "1",
+                "form-INITIAL_FORMS": "1",
+                "form-MIN_NUM_FORMS": "0",
+                "form-MAX_NUM_FORMS": "1000",
+                "form-0-fee_category": str(self.category.id),
+                "form-0-amount": "10.00",
+                "form-0-note": "",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        enrollment.refresh_from_db()
+        self.assertTrue(enrollment.opted_in)
+
+        self.assertTrue(
+            PaymentAllocation.objects.filter(
+                payment=second_payment,
+                fee_category=optional_category,
+                amount__gt=Decimal("0.00"),
+            ).exists()
+        )
+        self.assertFalse(
+            PaymentAllocation.objects.filter(
+                payment=first_payment,
+                fee_category=optional_category,
+            ).exists()
+        )
+    
+    def create_bulk_optional_fee(self):
+        return FeeCategory.objects.create(
+            school=self.school,
+            name="Bulk Optional Fee",
+            category_type="OPTIONAL",
+        )
+
+
+    def post_bulk_optional_fee(self, category, classes):
+        return self.client.post(
+            reverse("add_bulk_fee_assignment"),
+            {
+                "fee_category": category.pk,
+                "session": self.term.session_id,
+                "term": self.term.pk,
+                "school_classes": [str(school_class.pk) for school_class in classes],
+                "amount": "2500.00",
+                "is_active": "on",
+            },
+        )
+        
+    def test_bulk_optional_fee_assignment_creates_one_assignment_per_class(self):
+        category = self.create_bulk_optional_fee()
+
+        second_class = SchoolClass.objects.create(
+            school=self.school,
+            name="Primary 2",
+        )
+
+        response = self.post_bulk_optional_fee(
+            category,
+            [self.school_class, second_class],
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("fee_assignment_list"),
+        )
+
+        assignments = FeeAssignment.objects.filter(
+            fee_category=category,
+            term=self.term,
+            department__isnull=True,
+            student__isnull=True,
+        )
+
+        self.assertEqual(assignments.count(), 2)
+
+        self.assertSetEqual(
+            set(assignments.values_list("school_class_id", flat=True)),
+            {self.school_class.pk, second_class.pk},
+        )
+
+        self.assertTrue(
+            all(
+                assignment.amount == Decimal("2500.00")
+                for assignment in assignments
+            )
+        )
+
+        self.assertEqual(
+            OptionalFeeEnrollment.objects.filter(
+                fee_assignment__in=assignments
+            ).count(),
+            0,
+        )
+        
+    def test_bulk_optional_fee_assignment_creates_nothing_if_one_class_is_duplicate(self):
+        category = self.create_bulk_optional_fee()
+
+        second_class = SchoolClass.objects.create(
+            school=self.school,
+            name="Primary 2",
+        )
+
+        FeeAssignment.objects.create(
+            fee_category=category,
+            term=self.term,
+            school_class=second_class,
+            amount=Decimal("2000.00"),
+        )
+
+        response = self.post_bulk_optional_fee(
+            category,
+            [self.school_class, second_class],
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            FeeAssignment.objects.filter(
+                fee_category=category,
+                term=self.term,
+            ).count(),
+            1,
+        )
+
+        self.assertContains(
+            response,
+            "No assignments were created.",
+        )
+        
+    def test_inactive_class_wide_assignment_blocks_bulk_duplicate(self):
+        category = self.create_bulk_optional_fee()
+
+        FeeAssignment.objects.create(
+            fee_category=category,
+            term=self.term,
+            school_class=self.school_class,
+            amount=Decimal("2000.00"),
+            is_active=False,
+        )
+
+        response = self.post_bulk_optional_fee(
+            category,
+            [self.school_class],
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            FeeAssignment.objects.filter(
+                fee_category=category,
+                term=self.term,
+            ).count(),
+            1,
+        )
+        
+    def test_bulk_optional_fee_assignment_rejects_another_schools_class(self):
+        category = self.create_bulk_optional_fee()
+
+        other_class = SchoolClass.objects.create(
+            school=self.other_school,
+            name="Primary 1",
+        )
+
+        response = self.post_bulk_optional_fee(
+            category,
+            [self.school_class, other_class],
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            FeeAssignment.objects.filter(
+                fee_category=category,
+                term=self.term,
+            ).count(),
+            0,
+        )
+        
+    def test_individual_optional_assignment_does_not_block_bulk_class_assignment(self):
+        category = self.create_bulk_optional_fee()
+
+        FeeAssignment.objects.create(
+            fee_category=category,
+            term=self.term,
+            student=self.student,
+            amount=Decimal("1000.00"),
+        )
+
+        response = self.post_bulk_optional_fee(
+            category,
+            [self.school_class],
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("fee_assignment_list"),
+        )
+
+        self.assertEqual(
+            FeeAssignment.objects.filter(
+                fee_category=category,
+                term=self.term,
+                school_class=self.school_class,
+                department__isnull=True,
+                student__isnull=True,
+            ).count(),
+            1,
+        )
+        
+    def test_department_optional_assignment_does_not_block_bulk_class_assignment(self):
+        category = self.create_bulk_optional_fee()
+
+        department = Department.objects.create(
+            school=self.school,
+            name="Science",
+        )
+
+        FeeAssignment.objects.create(
+            fee_category=category,
+            term=self.term,
+            school_class=self.school_class,
+            department=department,
+            amount=Decimal("1500.00"),
+        )
+
+        response = self.post_bulk_optional_fee(
+            category,
+            [self.school_class],
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("fee_assignment_list"),
+        )
+
+        self.assertEqual(
+            FeeAssignment.objects.filter(
+                fee_category=category,
+                term=self.term,
+                school_class=self.school_class,
+                department__isnull=True,
+                student__isnull=True,
+            ).count(),
+            1,
+        )
+
+        self.assertEqual(
+            FeeAssignment.objects.filter(
+                fee_category=category,
+                term=self.term,
+                department=department,
+            ).count(),
+            1,
+        )
+        
+    
+    def test_different_optional_category_does_not_block_bulk_assignment(self):
+        FeeCategory.objects.create(
+            school=self.school,
+            name="Another Optional Fee",
+            category_type="OPTIONAL",
+        )
+
+        other_category = FeeCategory.objects.get(
+            school=self.school,
+            name="Another Optional Fee",
+        )
+
+        FeeAssignment.objects.create(
+            fee_category=other_category,
+            term=self.term,
+            school_class=self.school_class,
+            amount=Decimal("1500.00"),
+        )
+
+        category = self.create_bulk_optional_fee()
+
+        response = self.post_bulk_optional_fee(
+            category,
+            [self.school_class],
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("fee_assignment_list"),
+        )
+
+        self.assertTrue(
+            FeeAssignment.objects.filter(
+                fee_category=category,
+                term=self.term,
+                school_class=self.school_class,
+                department__isnull=True,
+                student__isnull=True,
+            ).exists()
         )

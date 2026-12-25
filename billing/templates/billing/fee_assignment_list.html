@@ -17,12 +17,18 @@ Fee Assignments
                 Fee Assignments
             </h3>
 
-            <a href="{% url 'add_fee_assignment' %}"
-               class="btn btn-light">
-
-                + Add Fee Assignment
-
-            </a>
+            <div class="d-flex gap-2 flex-wrap">
+                <a href="{% url 'add_fee_assignment' %}" class="btn btn-light">
+                    + Add Fee Assignment
+                </a>
+            
+                <a
+                    href="{% url 'add_bulk_fee_assignment' %}"
+                    class="btn btn-outline-light"
+                >
+                    + Assign Optional Fee to Multiple Classes
+                </a>
+            </div>
 
         </div>
 

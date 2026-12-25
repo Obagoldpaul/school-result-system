@@ -573,6 +573,138 @@ FeeAssignmentFormSet = formset_factory(
     can_delete=True,
 )
 
+class BulkOptionalFeeAssignmentForm(forms.Form):
+
+    fee_category = forms.ModelChoiceField(
+        queryset=FeeCategory.objects.none(),
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )
+
+    session = forms.ModelChoiceField(
+        queryset=AcademicSession.objects.none(),
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )
+
+    term = forms.ModelChoiceField(
+        queryset=Term.objects.none(),
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )
+
+    school_classes = forms.ModelMultipleChoiceField(
+        queryset=SchoolClass.objects.none(),
+        widget=forms.SelectMultiple(
+            attrs={
+                "class": "form-select",
+                "size": "8",
+            }
+        ),
+        help_text="Select one or more classes.",
+    )
+
+    amount = forms.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        min_value=Decimal("0.01"),
+        widget=forms.NumberInput(
+            attrs={
+                "class": "form-control",
+                "min": "0.01",
+                "step": "0.01",
+            }
+        ),
+    )
+
+    is_active = forms.BooleanField(
+        required=False,
+        initial=True,
+    )
+
+    def __init__(self, *args, **kwargs):
+
+        self.user = kwargs.pop("user", None)
+
+        super().__init__(*args, **kwargs)
+
+        categories = FeeCategory.objects.filter(
+            is_active=True,
+            category_type="OPTIONAL",
+        )
+
+        sessions = AcademicSession.objects.all()
+
+        terms = Term.objects.select_related("session").all()
+
+        classes = SchoolClass.objects.all()
+
+        if self.user and not self.user.is_superuser:
+
+            school = self.user.school
+
+            categories = categories.filter(school=school)
+            sessions = sessions.filter(school=school)
+            terms = terms.filter(session__school=school)
+            classes = classes.filter(school=school)
+
+        self.fields["fee_category"].queryset = categories
+        self.fields["session"].queryset = sessions
+        self.fields["term"].queryset = terms
+        self.fields["school_classes"].queryset = classes
+
+    def clean(self):
+
+        cleaned_data = super().clean()
+
+        fee_category = cleaned_data.get("fee_category")
+        session = cleaned_data.get("session")
+        term = cleaned_data.get("term")
+        selected_classes = cleaned_data.get("school_classes")
+
+        if not all([
+            fee_category,
+            session,
+            term,
+            selected_classes is not None,
+        ]):
+            return cleaned_data
+
+        if fee_category.category_type != "OPTIONAL":
+
+            self.add_error(
+                "fee_category",
+                "Only optional fee categories can be assigned "
+                "through this workflow.",
+            )
+
+        if term.session_id != session.id:
+
+            self.add_error(
+                "term",
+                "The selected term does not belong to "
+                "the selected academic session.",
+            )
+
+        school_id = fee_category.school_id
+
+        if session.school_id != school_id:
+
+            self.add_error(
+                "session",
+                "The selected session belongs to another school.",
+            )
+
+        if any(
+            school_class.school_id != school_id
+            for school_class in selected_classes
+        ):
+
+            self.add_error(
+                "school_classes",
+                "All selected classes must belong to "
+                "the fee category's school.",
+            )
+
+        return cleaned_data
+
 class PaymentForm(forms.ModelForm):
 
     class Meta:

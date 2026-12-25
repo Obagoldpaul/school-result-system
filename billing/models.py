@@ -221,9 +221,9 @@ def get_fee_assignments_for_student(student, term):
         Automatically included when the assignment applies.
 
     Optional fees:
-        Included by default when the assignment applies.
-        A student can explicitly opt out through
-        OptionalFeeEnrollment.
+        Included whenever the assignment applies to the student.
+        OptionalFeeEnrollment records the student's opt-in state
+        but does not control bill visibility.
         
     Priority:
         1. Individual student assignment
@@ -252,26 +252,6 @@ def get_fee_assignments_for_student(student, term):
     applicable = {}
 
     for assignment in assignments:
-
-        # -------------------------------------------------
-        # OPTIONAL FEE CHECK
-        # -------------------------------------------------
-        #
-        # Optional fees are included by default when the
-        # assignment applies.
-        #
-        # A student is excluded only when they have an
-        # explicit enrollment record with opted_in=False.
-
-        if assignment.fee_category.category_type == "OPTIONAL":
-
-            enrollment = OptionalFeeEnrollment.objects.filter(
-                fee_assignment=assignment,
-                student=student,
-            ).first()
-
-            if enrollment and not enrollment.opted_in:
-                continue
 
         # -------------------------------------------------
         # INDIVIDUAL STUDENT ASSIGNMENT
@@ -622,22 +602,6 @@ def get_current_term_billing_summary(
         )
     )
 
-    optional_assignment_ids = [
-        assignment.id
-        for assignment in assignments
-        if assignment.fee_category.category_type == "OPTIONAL"
-    ]
-
-    opted_out = set(
-        OptionalFeeEnrollment.objects
-        .filter(
-            fee_assignment_id__in=optional_assignment_ids,
-            student_id__in=student_ids,
-            opted_in=False,
-        )
-        .values_list("fee_assignment_id", "student_id")
-    )
-
     category_ids = {
         assignment.fee_category_id
         for assignment in assignments
@@ -698,12 +662,6 @@ def get_current_term_billing_summary(
             if not matches_student:
                 continue
 
-            if (
-                assignment.fee_category.category_type == "OPTIONAL"
-                and (assignment.id, student.id) in opted_out
-            ):
-                continue
-
             if assignment.student_id == student.id:
                 applicable[assignment.fee_category_id] = assignment
 
@@ -724,7 +682,11 @@ def get_current_term_billing_summary(
 
             balance = max(assignment.amount - paid, Decimal("0.00"))
 
-            expected_revenue += assignment.amount
+            if (
+                assignment.fee_category.category_type != "OPTIONAL"
+                or paid > Decimal("0.00")
+            ):
+                expected_revenue += assignment.amount
             student_balance += balance
 
         if count_owing_by_recorded_payments:
@@ -1071,12 +1033,11 @@ def get_opening_balance_arrears(student):
 def get_fee_for_student(student, term):
     """
     Returns the total applicable fee amount for a student
-    for a particular term using the new FeeAssignment system.
+    for a particular term using the FeeAssignment system.
 
-    Compulsory fees are automatically included.
-
-    Optional fees are included only when the student has
-    explicitly opted in.
+    Compulsory and optional fees are included whenever their
+    assignments apply to the student. Optional enrollment
+    does not control whether a fee appears on the bill.
     """
 
     assignments = get_fee_assignments_for_student(

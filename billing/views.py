@@ -21,6 +21,7 @@ from academics.models import (
 from .forms import (
     FeeCategoryForm,
     FeeAssignmentForm,
+    BulkOptionalFeeAssignmentForm,
     PaymentForm,
     OpeningBalanceForm,
     PaymentAllocationFormSet,
@@ -369,22 +370,21 @@ def term_financial_report(request):
 
         for student in students:
 
-            assignments = get_fee_assignments_for_student(
-                student,
-                term,
-            )
-
-            student_expected = sum(
-                (
-                    assignment.amount
-                    for assignment in assignments
-                ),
-                Decimal("0.00"),
-            )
-
             breakdown = get_student_fee_breakdown(
                 student,
                 term,
+            )
+            
+            student_expected = sum(
+                (
+                    item["amount"]
+                    for item in breakdown
+                    if (
+                        item["category_type"] != "OPTIONAL"
+                        or item["paid"] > Decimal("0.00")
+                    )
+                ),
+                Decimal("0.00"),
             )
 
             student_paid = sum(
@@ -459,9 +459,11 @@ def term_financial_report(request):
                         "balance": Decimal("0.00"),
                     }
 
-                category_totals[category.id]["expected"] += (
-                    item["amount"]
-                )
+                if (
+                    item["category_type"] != "OPTIONAL"
+                    or item["paid"] > Decimal("0.00")
+                ):
+                    category_totals[category.id]["expected"] += item["amount"]
 
                 category_totals[category.id]["paid"] += (
                     item["paid"]
@@ -703,19 +705,23 @@ def session_financial_report(request):
             term_outstanding = Decimal("0.00")
 
             for student in students:
-                assignments = get_fee_assignments_for_student(
-                    student,
-                    term,
-                )
-
-                student_expected = sum(
-                    (assignment.amount for assignment in assignments),
-                    Decimal("0.00"),
-                )
+                
 
                 breakdown = get_student_fee_breakdown(
                     student,
                     term,
+                )
+                
+                student_expected = sum(
+                    (
+                        item["amount"]
+                        for item in breakdown
+                        if (
+                            item["category_type"] != "OPTIONAL"
+                            or item["paid"] > Decimal("0.00")
+                        )
+                    ),
+                    Decimal("0.00"),
                 )
 
                 student_paid = sum(
@@ -748,7 +754,11 @@ def session_financial_report(request):
                             "balance": Decimal("0.00"),
                         }
 
-                    category_totals[category.id]["expected"] += item["amount"]
+                    if (
+                        item["category_type"] != "OPTIONAL"
+                        or item["paid"] > Decimal("0.00")
+                    ):
+                        category_totals[category.id]["expected"] += item["amount"]
                     category_totals[category.id]["paid"] += item["paid"]
                     category_totals[category.id]["balance"] += item["balance"]
 
@@ -1118,7 +1128,119 @@ def add_fee_assignment(request):
             "page_title": "Add Fee Assignment",
         },
     )
-    
+
+@login_required
+@school_permission_required("billing.manage")
+@billing_required
+def add_bulk_fee_assignment(request):
+    if request.method == "POST":
+        form = BulkOptionalFeeAssignmentForm(
+            request.POST,
+            user=request.user,
+        )
+
+        if form.is_valid():
+            fee_category = form.cleaned_data["fee_category"]
+            term = form.cleaned_data["term"]
+            selected_classes = list(
+                form.cleaned_data["school_classes"]
+            )
+            amount = form.cleaned_data["amount"]
+            is_active = form.cleaned_data["is_active"]
+
+            # Additional tenant security checks.
+            if not request.user.is_superuser:
+                school_id = request.user.school_id
+
+                if fee_category.school_id != school_id:
+                    raise PermissionDenied(
+                        "You cannot use a fee category from another school."
+                    )
+
+                if term.session.school_id != school_id:
+                    raise PermissionDenied(
+                        "You cannot use a term from another school."
+                    )
+
+                if any(
+                    school_class.school_id != school_id
+                    for school_class in selected_classes
+                ):
+                    raise PermissionDenied(
+                        "You cannot assign fees to classes from another school."
+                    )
+
+            duplicate_classes = []
+
+            with transaction.atomic():
+                # Lock the selected class records to reduce the possibility
+                # of simultaneous bulk requests creating duplicate entries.
+                list(
+                    SchoolClass.objects.select_for_update()
+                    .filter(
+                        pk__in=[
+                            school_class.pk
+                            for school_class in selected_classes
+                        ]
+                    )
+                )
+
+                existing_assignments = FeeAssignment.objects.filter(
+                    fee_category=fee_category,
+                    term=term,
+                    school_class__in=selected_classes,
+                    department__isnull=True,
+                    student__isnull=True,
+                ).select_related("school_class")
+
+                duplicate_classes = list(
+                    existing_assignments.values_list(
+                        "school_class__name",
+                        flat=True,
+                    ).distinct()
+                )
+
+                if duplicate_classes:
+                    form.add_error(
+                        None,
+                        "An assignment already exists for these classes: "
+                        + ", ".join(duplicate_classes)
+                        + ". No assignments were created.",
+                    )
+                else:
+                    FeeAssignment.objects.bulk_create([
+                        FeeAssignment(
+                            fee_category=fee_category,
+                            term=term,
+                            school_class=school_class,
+                            amount=amount,
+                            is_active=is_active,
+                        )
+                        for school_class in selected_classes
+                    ])
+
+            if not duplicate_classes:
+                messages.success(
+                    request,
+                    f"Optional fee assigned successfully to "
+                    f"{len(selected_classes)} classes.",
+                )
+
+                return redirect("fee_assignment_list")
+
+    else:
+        form = BulkOptionalFeeAssignmentForm(
+            user=request.user,
+        )
+
+    return render(
+        request,
+        "billing/add_bulk_fee_assignment.html",
+        {
+            "form": form,
+        },
+    )
+
 @login_required
 @school_permission_required("billing.manage")
 @billing_required
@@ -2030,16 +2152,33 @@ def record_payment(request, student_id, term_id):
 
                             PaymentAllocation.objects.create(
                                 payment=payment,
-                                fee_category=allocation[
-                                    "fee_category"
-                                ],
-                                amount=allocation[
-                                    "amount"
-                                ],
-                                note=allocation[
-                                    "note"
-                                ],
+                                fee_category=allocation["fee_category"],
+                                amount=allocation["amount"],
+                                note=allocation["note"],
                             )
+
+                            # Opt the student into an optional fee when a
+                            # positive payment allocation is recorded.
+                            if (
+                                allocation["fee_category"].category_type == "OPTIONAL"
+                                and allocation["amount"] > Decimal("0.00")
+                            ):
+                                fee_item = next(
+                                    (
+                                        item
+                                        for item in fee_breakdown
+                                        if item["fee_category"].id
+                                        == allocation["fee_category"].id
+                                    ),
+                                    None,
+                                )
+
+                                if fee_item:
+                                    OptionalFeeEnrollment.objects.update_or_create(
+                                        fee_assignment=fee_item["assignment"],
+                                        student=student,
+                                        defaults={"opted_in": True},
+                                    )
 
                     return render(
                         request,
@@ -3425,13 +3564,49 @@ def manage_payment_allocation(request, payment_id):
 
                     with transaction.atomic():
 
-                        # Delete only the allocations belonging
-                        # to this payment.
+                        # ---------------------------------------------
+                        # IDENTIFY OPTIONAL FEES AFFECTED BY THE EDIT
+                        # ---------------------------------------------
+
+                        affected_optional_category_ids = set()
+
+                        # Optional fees previously allocated to this payment.
+                        for allocation in existing_allocations:
+
+                            if (
+                                allocation.fee_category.category_type
+                                == "OPTIONAL"
+                            ):
+                                affected_optional_category_ids.add(
+                                    allocation.fee_category_id
+                                )
+
+                        # Optional fees being allocated to this payment now.
+                        for allocation in allocation_data:
+
+                            category = allocation["fee_category"]
+
+                            if category.category_type == "OPTIONAL":
+
+                                affected_optional_category_ids.add(
+                                    category.id
+                                )
+
+                        # ---------------------------------------------
+                        # DELETE ONLY NORMAL FEE ALLOCATIONS
+                        # ---------------------------------------------
+                        # Preserve any opening-balance allocations.
+                        # ---------------------------------------------
+
                         PaymentAllocation.objects.filter(
                             payment=payment,
+                            fee_category__isnull=False,
                         ).delete()
 
-                        # Recreate the corrected allocations.
+                        # ---------------------------------------------
+                        # RECREATE THE CORRECTED ALLOCATIONS
+                        # ---------------------------------------------
+
                         for allocation in allocation_data:
 
                             PaymentAllocation.objects.create(
@@ -3445,6 +3620,46 @@ def manage_payment_allocation(request, payment_id):
                                 note=allocation[
                                     "note"
                                 ],
+                            )
+
+                        # ---------------------------------------------
+                        # RECALCULATE OPTIONAL FEE ENROLMENTS
+                        # ---------------------------------------------
+
+                        for category_id in affected_optional_category_ids:
+
+                            fee_item = next(
+                                (
+                                    item
+                                    for item in fee_breakdown
+                                    if (
+                                        item["fee_category"].id
+                                        == category_id
+                                        and item["category_type"] == "OPTIONAL"
+                                    )
+                                ),
+                                None,
+                            )
+
+                            if not fee_item:
+                                continue
+
+                            # Check whether any positive allocation remains
+                            # for this optional fee across the student's
+                            # payments for this term.
+                            has_allocation = PaymentAllocation.objects.filter(
+                                payment__student=student,
+                                payment__term=term,
+                                fee_category_id=category_id,
+                                amount__gt=Decimal("0.00"),
+                            ).exists()
+
+                            OptionalFeeEnrollment.objects.update_or_create(
+                                fee_assignment=fee_item["assignment"],
+                                student=student,
+                                defaults={
+                                    "opted_in": has_allocation,
+                                },
                             )
 
                     messages.success(
