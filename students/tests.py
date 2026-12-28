@@ -1219,6 +1219,20 @@ class StudentClassChangeServiceTests(TestCase):
         result = classify_performance_trend([60, 62, 63])
         self.assertEqual(result, "STABLE")
         
+    def test_fully_published_allocations_return_eligible(self):
+        self.term.is_published = True
+        self.term.save(update_fields=["is_published"])
+
+        self.create_performance_allocation(
+            self.subject_a,
+            status=SubjectAllocation.Status.PUBLISHED,
+        )
+
+        self.create_performance_allocation(
+            self.subject_b,
+            status=SubjectAllocation.Status.PUBLISHED,
+        )
+        
         
     def set_history_timestamp(self, history, timestamp):
         StudentClassHistory.objects.filter(
@@ -1654,7 +1668,7 @@ class StudentClassChangeServiceTests(TestCase):
             status=status,
         )
         
-    def test_no_allocations_returns_unpublished(self):
+    def test_unpublished_term_returns_unpublished_without_allocations(self):
         result = get_student_term_performance_eligibility(
             self.student,
             self.term,
@@ -1665,7 +1679,7 @@ class StudentClassChangeServiceTests(TestCase):
         self.assertTrue(result["reason"])
 
 
-    def test_draft_allocation_returns_unpublished(self):
+    def test_unpublished_term_returns_unpublished_with_draft_allocation(self):
         self.create_performance_allocation(self.subject_a)
 
         result = get_student_term_performance_eligibility(
@@ -1677,7 +1691,7 @@ class StudentClassChangeServiceTests(TestCase):
         self.assertEqual(result["school_class"], self.class_a)
 
 
-    def test_partially_published_allocations_return_unpublished(self):
+    def test_unpublished_term_returns_unpublished_with_partially_published_allocations(self):
         self.create_performance_allocation(
             self.subject_a,
             status=SubjectAllocation.Status.PUBLISHED,
@@ -1698,6 +1712,10 @@ class StudentClassChangeServiceTests(TestCase):
 
 
     def test_fully_published_allocations_return_eligible(self):
+        
+        self.term.is_published = True
+        self.term.save(update_fields=["is_published"])
+    
         self.create_performance_allocation(
             self.subject_a,
             status=SubjectAllocation.Status.PUBLISHED,
@@ -1762,6 +1780,12 @@ class StudentClassChangeServiceTests(TestCase):
 
     def test_cumulative_performance_returns_percentage_when_all_terms_eligible(self):
         first_term = self.create_two_performance_terms()
+        
+        first_term.is_published = True
+        first_term.save(update_fields=["is_published"])
+
+        self.term.is_published = True
+        self.term.save(update_fields=["is_published"])
 
         self.create_performance_scores(first_term)
         self.create_performance_scores(self.term)
@@ -1786,7 +1810,13 @@ class StudentClassChangeServiceTests(TestCase):
     def test_cumulative_performance_returns_insufficient_data_when_no_scores_exist(self):
         first_term = self.create_two_performance_terms()
 
-        # Both contributing terms are fully published, but no scores exist.
+        first_term.is_published = True
+        first_term.save(update_fields=["is_published"])
+
+        self.term.is_published = True
+        self.term.save(update_fields=["is_published"])
+
+        # Both contributing terms are published, but no scores exist.
         self.create_published_performance_allocations(first_term)
         self.create_published_performance_allocations(self.term)
 
@@ -1837,6 +1867,12 @@ class StudentClassChangeServiceTests(TestCase):
         first_term = self.create_two_performance_terms()
         first_term.end_date = None
         first_term.save(update_fields=["end_date"])
+        
+        first_term.is_published = True
+        first_term.save(update_fields=["is_published"])
+
+        self.term.is_published = True
+        self.term.save(update_fields=["is_published"])
 
         self.create_performance_scores(first_term)
         self.create_performance_scores(self.term)
@@ -1856,6 +1892,9 @@ class StudentClassChangeServiceTests(TestCase):
 
     def test_cumulative_performance_is_withheld_when_target_term_is_unpublished(self):
         first_term = self.create_two_performance_terms()
+        
+        first_term.is_published = True
+        first_term.save(update_fields=["is_published"])
 
         self.create_performance_scores(first_term)
         self.create_performance_scores(self.term)
@@ -1883,6 +1922,12 @@ class StudentClassChangeServiceTests(TestCase):
         
     def test_cumulative_performance_is_withheld_when_target_term_is_unverifiable(self):
         first_term = self.create_two_performance_terms()
+        
+        first_term.is_published = True
+        first_term.save(update_fields=["is_published"])
+
+        self.term.is_published = True
+        self.term.save(update_fields=["is_published"])
 
         # The earlier term is verifiable, but the target term has no end date.
         self.term.end_date = None
@@ -1905,6 +1950,9 @@ class StudentClassChangeServiceTests(TestCase):
         
     def test_term_subject_performance_returns_report_card_subject_scores(self):
         first_term = self.create_two_performance_terms()
+        
+        first_term.is_published = True
+        first_term.save(update_fields=["is_published"])
 
         self.create_published_performance_allocations(first_term)
         self.create_performance_scores(first_term)
@@ -1928,6 +1976,38 @@ class StudentClassChangeServiceTests(TestCase):
                 self.subject_a.name: 60.0,
                 self.subject_b.name: 80.0,
             },
+        )
+        
+    def test_published_term_does_not_include_draft_allocation_subject_scores(self):
+        first_term = self.create_two_performance_terms()
+
+        first_term.is_published = True
+        first_term.save(update_fields=["is_published"])
+
+        self.create_performance_allocation(
+            self.subject_a,
+            status=SubjectAllocation.Status.PUBLISHED,
+            term=first_term,
+        )
+
+        self.create_performance_allocation(
+            self.subject_b,
+            status=SubjectAllocation.Status.DRAFT,
+            term=first_term,
+        )
+
+        self.create_performance_scores(first_term)
+
+        result = get_student_term_subject_performance(
+            self.student,
+            first_term,
+        )
+
+        self.assertEqual(result["status"], "ELIGIBLE")
+
+        self.assertEqual(
+            [subject["subject_name"] for subject in result["subjects"]],
+            [self.subject_a.name],
         )
 
 
@@ -1958,6 +2038,9 @@ class StudentClassChangeServiceTests(TestCase):
     def test_term_subject_performance_returns_insufficient_data_without_scores(self):
         first_term = self.create_two_performance_terms()
 
+        first_term.is_published = True
+        first_term.save(update_fields=["is_published"])
+
         self.create_published_performance_allocations(first_term)
 
         result = get_student_term_subject_performance(
@@ -1967,3 +2050,26 @@ class StudentClassChangeServiceTests(TestCase):
 
         self.assertEqual(result["status"], "INSUFFICIENT_DATA")
         self.assertEqual(result["subjects"], [])
+        
+    def test_published_term_is_eligible_with_draft_allocations(self):
+        self.term.is_published = True
+        self.term.save(update_fields=["is_published"])
+
+        self.create_performance_allocation(
+            self.subject_a,
+            status=SubjectAllocation.Status.PUBLISHED,
+        )
+
+        self.create_performance_allocation(
+            self.subject_b,
+            status=SubjectAllocation.Status.DRAFT,
+        )
+
+        result = get_student_term_performance_eligibility(
+            self.student,
+            self.term,
+        )
+
+        self.assertEqual(result["status"], "ELIGIBLE")
+        self.assertEqual(result["school_class"], self.class_a)
+        self.assertEqual(result["reason"], "")

@@ -205,6 +205,25 @@ def student_list(request):
     section_labels = dict(
         SchoolClass.Section.choices
     )
+    
+    selected_class_obj = (
+        classes.filter(pk=class_id).first()
+        if class_id
+        else None
+    )
+
+    if selected_class_obj and selected_class_obj.section in [
+        SchoolClass.Section.PRE_PRIMARY,
+        SchoolClass.Section.PRIMARY,
+    ]:
+        learner_label = "Pupil"
+        learner_label_plural = "Pupils"
+    elif selected_class_obj:
+        learner_label = "Student"
+        learner_label_plural = "Students"
+    else:
+        learner_label = "Learner"
+        learner_label_plural = "Learners"
 
     grouped_classes = []
 
@@ -237,6 +256,9 @@ def student_list(request):
             "selected_status": status,
             "status_choices": status_choices,
             "selected_account_status": account_status,
+            
+            "learner_label": learner_label,
+            "learner_label_plural": learner_label_plural,
         },
     )
 

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 
 {% block title %}
-Student Management
+Learner Management
 {% endblock %}
 
 {% block content %}
@@ -13,11 +13,11 @@ Student Management
         <div class="card-header school-header d-flex justify-content-between align-items-center">
 
             <h3 class="mb-0">
-                Student Management
+                Learner Management
             </h3>
 
             <a href="{% url 'register_student' %}" class="btn btn-light">
-                + Register Student
+                + Register Learner
             </a>
 
         </div>
@@ -173,7 +173,7 @@ Student Management
 
                             <th>Photo</th>
 
-                            <th>Student</th>
+                            <th>{{ learner_label }}</th>
 
                             <th>LIN</th>
 
@@ -226,7 +226,7 @@ Student Management
                             </td>
 
 
-                            <!-- Student -->
+                            <!-- Learner -->
                             <td>
 
                             
@@ -346,7 +346,7 @@ Student Management
                                         <li>
                                             <a class="dropdown-item"
                                             href="{% url 'edit_student' student.id %}">
-                                                Edit Student
+                                            Edit {{ learner_label }}
                                             </a>
                                         </li>
 
@@ -356,11 +356,11 @@ Student Management
                                             <li>
                                                 <form method="post"
                                                       action="{% url 'deactivate_student' student.id %}"
-                                                      onsubmit="return confirm('Deactivate this student?');">
+                                                      onsubmit="return confirm('Deactivate this {{ learner_label|lower }}?');">
                                                     {% csrf_token %}
                                                     <button type="submit"
                                                             class="dropdown-item text-danger">
-                                                        Deactivate Student
+                                                            Deactivate {{ learner_label }}
                                                     </button>
                                                 </form>
                                             </li>
@@ -368,11 +368,11 @@ Student Management
                                             <li>
                                                 <form method="post"
                                                       action="{% url 'activate_student' student.id %}"
-                                                      onsubmit="return confirm('Activate this student?');">
+                                                      onsubmit="return confirm('Activate this {{ learner_label|lower }}?');">
                                                     {% csrf_token %}
                                                     <button type="submit"
                                                             class="dropdown-item text-success">
-                                                        Activate Student
+                                                            Activate {{ learner_label }}
                                                     </button>
                                                 </form>
                                             </li>
@@ -420,7 +420,7 @@ Student Management
 
                             <td colspan="7" class="text-center text-muted py-5">
 
-                                No students found.
+                                No {{ learner_label_plural|lower }} found.
 
                             </td>
 
@@ -440,10 +440,10 @@ Student Management
 
                     <div class="text-muted">
                         Showing {{ students.start_index }}–{{ students.end_index }}
-                        of {{ students.paginator.count }} students
+                        of {{ students.paginator.count }} {{ learner_label_plural|lower }}
                     </div>
 
-                    <nav aria-label="Student list pagination">
+                    <nav aria-label="Learner list pagination">
 
                         <ul class="pagination mb-0">
 

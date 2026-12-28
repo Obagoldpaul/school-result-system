@@ -118,7 +118,7 @@ def get_student_term_performance_eligibility(student, term):
 
     Eligibility requires:
     1. A reliably established class at the term's end.
-    2. All subject allocations for that class and term to be published.
+    2. The school's term results to be published.
     """
 
     historical_class = get_student_class_at_term_end(
@@ -136,10 +136,7 @@ def get_student_term_performance_eligibility(student, term):
             ),
         }
 
-    # Import locally to avoid unnecessary model-import dependencies.
-    from scores.models import is_class_term_fully_published
-
-    if not is_class_term_fully_published(historical_class, term):
+    if not term.is_published:
         return {
             "status": "UNPUBLISHED",
             "school_class": historical_class,

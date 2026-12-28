@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Student List</title>
+    <title>LEARNER LIST</title>
 
     <style>
         @page {
@@ -143,7 +143,7 @@
     </div>
 
     <div class="report-title">
-        <h2>STUDENT LIST</h2>
+        <h2>LEARNER LIST</h2>
         <p>Admission Status: {{ status_label }}</p>
     </div>
 
@@ -159,7 +159,11 @@
                     <thead>
                         <tr>
                             <th class="serial">S/N</th>
-                            <th>Student Name</th>
+                            {% if section.school_class.section == "PRE_PRIMARY" or section.school_class.section == "PRIMARY" %}
+                                <th>Pupil Name</th>
+                            {% else %}
+                                <th>Student Name</th>
+                            {% endif %}
                             <th>Admission No.</th>
                             <th>Gender</th>
                             <th>LIN</th>
@@ -203,7 +207,7 @@
     {% else %}
 
         <div class="empty-state">
-            No students matched the selected filters.
+            No learners matched the selected filters.
         </div>
 
     {% endif %}
