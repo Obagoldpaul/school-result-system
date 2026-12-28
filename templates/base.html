@@ -419,22 +419,43 @@
 
                     <div class="notif-wrapper" tabindex="0">
                         <span class="notif-icon" style="cursor:pointer;">
-                            🔔{% if nav_announcement_count %}<span class="notif-badge">{{ nav_announcement_count }}</span>{% endif %}
+                            🔔
+                            {% if nav_notification_count %}
+                                <span class="notif-badge">{{ nav_notification_count }}</span>
+                            {% endif %}
                         </span>
-
+                    
                         <div class="notif-dropdown">
-                            {% for a in nav_announcements %}
-                            <a href="{% url 'announcement_list' %}" class="notif-item">
-                                <strong>{{ a.title }}</strong>
-                                <span>{{ a.created_at|timesince }} ago</span>
-                            </a>
-                            {% empty %}
-                            <div class="notif-empty">No announcements yet.</div>
+                    
+                            {% for notification in nav_result_notifications %}
+                                <a
+                                    href="{% url 'result_publication_notification' notification.id %}"
+                                    class="notif-item"
+                                >
+                                    <strong>
+                                        {{ notification.term.get_name_display }} Results Published
+                                    </strong>
+                                    <span>{{ notification.created_at|timesince }} ago</span>
+                                </a>
                             {% endfor %}
-
+                    
+                            {% for a in nav_announcements %}
+                                <a href="{% url 'announcement_list' %}" class="notif-item">
+                                    <strong>{{ a.title }}</strong>
+                                    <span>{{ a.created_at|timesince }} ago</span>
+                                </a>
+                            {% endfor %}
+                    
+                            {% if not nav_announcements and not nav_result_notifications %}
+                                <div class="notif-empty">
+                                    No notifications yet.
+                                </div>
+                            {% endif %}
+                    
                             <div class="notif-footer">
-                                <a href="{% url 'announcement_list' %}">View all</a>
+                                <a href="{% url 'announcement_list' %}">View all announcements</a>
                             </div>
+                    
                         </div>
                     </div>
 

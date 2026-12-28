@@ -45,4 +45,10 @@ urlpatterns = [
         views.announcement_list,
         name='announcement_list'
     ),
+    
+    path(
+        'results/<int:notification_id>/',
+        views.result_publication_notification,
+        name='result_publication_notification',
+    ),
 ]

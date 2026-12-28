@@ -36,10 +36,44 @@ def announcements_preview(request):
     if not request.user.is_authenticated:
         return {}
 
-    from announcements.models import get_announcements_for_user
-    recent = list(get_announcements_for_user(request.user, limit=5))
+    from announcements.models import (
+        get_announcements_for_user,
+        ResultPublicationNotification,
+    )
+
+    recent = list(
+        get_announcements_for_user(request.user, limit=5)
+    )
+
+    result_notifications = []
+    result_notification_count = 0
+
+    if is_student(request.user):
+        result_notification_queryset = (
+            ResultPublicationNotification.objects.filter(
+                recipient=request.user,
+                term__session__school=request.user.school,
+                read_at__isnull=True,
+            ).select_related(
+                "term",
+                "term__session",
+            )
+        )
+
+        result_notification_count = (
+            result_notification_queryset.count()
+        )
+
+        result_notifications = list(
+            result_notification_queryset[:5]
+        )
+
     return {
-        'nav_announcements': recent,
-        'nav_announcement_count': len(recent),
+        "nav_announcements": recent,
+        "nav_announcement_count": len(recent),
+        "nav_result_notifications": result_notifications,
+        "nav_result_notification_count": result_notification_count,
+        "nav_notification_count": (
+            len(recent) + result_notification_count
+        ),
     }
-    

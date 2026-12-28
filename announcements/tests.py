@@ -13,6 +13,15 @@ from schools.models import (
 from datetime import date
 from .models import Announcement
 
+
+from academics.models import AcademicSession, Term
+from students.models import SchoolClass, Student
+
+from announcements.models import (
+    ResultPublicationNotification,
+    create_result_publication_notifications,
+)
+
 class AnnouncementPermissionTests(TestCase):
 
     def setUp(self):
@@ -258,4 +267,236 @@ class AnnouncementPermissionTests(TestCase):
         self.assertNotIn(
             school2_announcement.title,
             content,
+        )
+        
+
+class ResultPublicationNotificationTests(TestCase):
+
+    def setUp(self):
+        self.school = School.objects.create(
+            name="Notification Test School",
+            code="NOTIFY001",
+        )
+
+        self.other_school = School.objects.create(
+            name="Other Notification School",
+            code="NOTIFY002",
+        )
+
+        self.session = AcademicSession.objects.create(
+            school=self.school,
+            name="2025/2026",
+        )
+
+        self.term = Term.objects.create(
+            session=self.session,
+            name=Term.TermName.FIRST,
+        )
+
+        self.school_class = SchoolClass.objects.create(
+            school=self.school,
+            name="Primary 5",
+            section=SchoolClass.Section.PRIMARY,
+        )
+
+        self.student_user = User.objects.create_user(
+            username="notification_student",
+            password="test-password",
+            school=self.school,
+            role=User.Role.STUDENT,
+        )
+
+        Student.objects.create(
+            user=self.student_user,
+            school_class=self.school_class,
+            admission_number="NOTIFY-STU001",
+        )
+
+    def test_helper_notifies_active_enrolled_students_in_same_school(self):
+        create_result_publication_notifications(self.term)
+
+        self.assertTrue(
+            ResultPublicationNotification.objects.filter(
+                term=self.term,
+                recipient=self.student_user,
+            ).exists()
+        )
+
+    def test_helper_excludes_students_without_profiles(self):
+        unprofiled_student = User.objects.create_user(
+            username="unprofiled_student",
+            password="test-password",
+            school=self.school,
+            role=User.Role.STUDENT,
+        )
+
+        create_result_publication_notifications(self.term)
+
+        self.assertFalse(
+            ResultPublicationNotification.objects.filter(
+                term=self.term,
+                recipient=unprofiled_student,
+            ).exists()
+        )
+
+    def test_helper_excludes_inactive_students(self):
+        inactive_user = User.objects.create_user(
+            username="inactive_notification_student",
+            password="test-password",
+            school=self.school,
+            role=User.Role.STUDENT,
+            is_active=False,
+        )
+
+        Student.objects.create(
+            user=inactive_user,
+            school_class=self.school_class,
+            admission_number="NOTIFY-STU002",
+        )
+
+        create_result_publication_notifications(self.term)
+
+        self.assertFalse(
+            ResultPublicationNotification.objects.filter(
+                term=self.term,
+                recipient=inactive_user,
+            ).exists()
+        )
+
+    def test_helper_excludes_students_from_other_schools(self):
+        other_class = SchoolClass.objects.create(
+            school=self.other_school,
+            name="Primary 5",
+            section=SchoolClass.Section.PRIMARY,
+        )
+
+        other_user = User.objects.create_user(
+            username="other_school_notification_student",
+            password="test-password",
+            school=self.other_school,
+            role=User.Role.STUDENT,
+        )
+
+        Student.objects.create(
+            user=other_user,
+            school_class=other_class,
+            admission_number="NOTIFY-OTHER001",
+        )
+
+        create_result_publication_notifications(self.term)
+
+        self.assertFalse(
+            ResultPublicationNotification.objects.filter(
+                term=self.term,
+                recipient=other_user,
+            ).exists()
+        )
+
+    def test_helper_does_not_create_duplicate_notifications(self):
+        create_result_publication_notifications(self.term)
+        create_result_publication_notifications(self.term)
+
+        self.assertEqual(
+            ResultPublicationNotification.objects.filter(
+                term=self.term,
+                recipient=self.student_user,
+            ).count(),
+            1,
+        )
+
+    def test_student_can_open_own_notification_and_mark_it_read(self):
+        notification = ResultPublicationNotification.objects.create(
+            term=self.term,
+            recipient=self.student_user,
+        )
+
+        self.client.force_login(self.student_user)
+
+        response = self.client.get(
+            reverse(
+                "result_publication_notification",
+                args=[notification.id],
+            )
+        )
+
+        notification.refresh_from_db()
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, reverse("student_performance"))
+        self.assertIsNotNone(notification.read_at)
+
+    def test_student_cannot_open_another_students_notification(self):
+        other_user = User.objects.create_user(
+            username="another_notification_student",
+            password="test-password",
+            school=self.school,
+            role=User.Role.STUDENT,
+        )
+
+        notification = ResultPublicationNotification.objects.create(
+            term=self.term,
+            recipient=self.student_user,
+        )
+
+        self.client.force_login(other_user)
+
+        response = self.client.get(
+            reverse(
+                "result_publication_notification",
+                args=[notification.id],
+            )
+        )
+
+        notification.refresh_from_db()
+
+        self.assertEqual(response.status_code, 404)
+        self.assertIsNone(notification.read_at)
+
+    def test_non_student_cannot_open_result_notification(self):
+        notification = ResultPublicationNotification.objects.create(
+            term=self.term,
+            recipient=self.student_user,
+        )
+
+        teacher = User.objects.create_user(
+            username="notification_teacher",
+            password="test-password",
+            school=self.school,
+            role=User.Role.TEACHER,
+        )
+
+        self.client.force_login(teacher)
+
+        response = self.client.get(
+            reverse(
+                "result_publication_notification",
+                args=[notification.id],
+            )
+        )
+
+        self.assertEqual(response.status_code, 404)
+        
+    def test_helper_excludes_inactive_student_profiles(self):
+        inactive_profile_user = User.objects.create_user(
+            username="inactive_profile_student",
+            password="test-password",
+            school=self.school,
+            role=User.Role.STUDENT,
+            is_active=True,
+        )
+
+        Student.objects.create(
+            user=inactive_profile_user,
+            school_class=self.school_class,
+            admission_number="NOTIFY-STU003",
+            is_active=False,
+        )
+
+        create_result_publication_notifications(self.term)
+
+        self.assertFalse(
+            ResultPublicationNotification.objects.filter(
+                term=self.term,
+                recipient=inactive_profile_user,
+            ).exists()
         )

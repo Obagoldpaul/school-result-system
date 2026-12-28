@@ -88,6 +88,46 @@ class AnnouncementRead(models.Model):
         )
 
 
+class ResultPublicationNotification(models.Model):
+    """
+    Notifies an individual student when their school's term results
+    are published.
+    """
+
+    term = models.ForeignKey(
+        'academics.Term',
+        on_delete=models.CASCADE,
+        related_name='result_publication_notifications',
+    )
+
+    recipient = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.CASCADE,
+        related_name='result_publication_notifications',
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    read_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    class Meta:
+        ordering = ['-created_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['term', 'recipient'],
+                name='unique_term_result_notification',
+            )
+        ]
+
+    def __str__(self):
+        return (
+            f'{self.term} results notification '
+            f'for {self.recipient}'
+        )
+
 def get_announcements_for_user(user, limit=None):
     """Returns announcements relevant to the user's school and role."""
 
@@ -125,3 +165,31 @@ def get_announcements_for_user(user, limit=None):
         qs = qs[:limit]
 
     return qs
+
+
+def create_result_publication_notifications(term):
+    """
+    Create one result-publication notification for every active,
+    enrolled student in the school offering this term.
+    """
+
+    from accounts.models import User
+
+    recipients = User.objects.filter(
+        school=term.session.school,
+        role=User.Role.STUDENT,
+        is_active=True,
+        student_profile__isnull=False,
+        student_profile__is_active=True,
+    )
+
+    ResultPublicationNotification.objects.bulk_create(
+        [
+            ResultPublicationNotification(
+                term=term,
+                recipient_id=user_id,
+            )
+            for user_id in recipients.values_list('id', flat=True)
+        ],
+        ignore_conflicts=True,
+    )

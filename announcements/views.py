@@ -13,6 +13,11 @@ from .models import (
     get_announcements_for_user,
 )
 
+from django.http import Http404
+from django.utils import timezone
+from accounts.models import User
+from .models import ResultPublicationNotification
+
 
 @management_required
 @login_required
@@ -254,3 +259,24 @@ def announcement_readers(request, announcement_id):
             'total_recipients': eligible_users.count(),
         }
     )
+    
+
+@login_required
+def result_publication_notification(request, notification_id):
+    if request.user.role != User.Role.STUDENT:
+        raise Http404
+
+    notification = get_object_or_404(
+        ResultPublicationNotification,
+        id=notification_id,
+        recipient=request.user,
+        term__session__school=request.user.school,
+    )
+
+    if notification.read_at is None:
+        ResultPublicationNotification.objects.filter(
+            pk=notification.pk,
+            read_at__isnull=True,
+        ).update(read_at=timezone.now())
+
+    return redirect("student_performance")
