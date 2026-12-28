@@ -236,6 +236,17 @@ class SchoolSettings(models.Model):
         null=True,
     )
     
+    head_teacher_name = models.CharField(
+        max_length=100,
+        blank=True,
+    )
+
+    head_teacher_signature = models.ImageField(
+        upload_to="signatures/",
+        blank=True,
+        null=True,
+    )
+    
     primary_color = models.CharField(
         max_length=7,
         default="#1F4E79",

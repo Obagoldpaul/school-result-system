@@ -131,6 +131,30 @@
         </div>
         {% endif %}
 
+        <div class="form-group">
+            <label for="{{ form.head_teacher_name.id_for_label }}">
+                Head Teacher's Name
+            </label>
+            {{ form.head_teacher_name }}
+            {{ form.head_teacher_name.errors }}
+        </div>
+
+        <div class="form-group">
+            <label for="{{ form.head_teacher_signature.id_for_label }}">
+                Head Teacher's Signature
+            </label>
+            {{ form.head_teacher_signature }}
+            {{ form.head_teacher_signature.errors }}
+        </div>
+
+        {% if school_settings.head_teacher_signature %}
+        <div style="margin: 10px 0;">
+            <img src="{{ school_settings.head_teacher_signature.url }}"
+                alt="Head Teacher Signature"
+                style="max-width: 250px; max-height: 100px;">
+        </div>
+        {% endif %}
+
         <hr>
 
         <h2>School Branding Settings</h2>

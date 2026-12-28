@@ -22,6 +22,14 @@ class SchoolSettingsForm(forms.ModelForm):
             return optimize_image(signature)
 
         return signature
+    
+    def clean_head_teacher_signature(self):
+        signature = self.cleaned_data.get("head_teacher_signature")
+
+        if signature:
+            return optimize_image(signature)
+
+        return signature
 
     def __init__(self, *args, school=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -62,7 +70,6 @@ class SchoolSettingsForm(forms.ModelForm):
         if package_name == "BASIC":
             for field_name in [
                 "school_logo",
-                "principal_signature",
                 "primary_color",
                 "secondary_color",
                 "report_card_heading",
@@ -72,11 +79,8 @@ class SchoolSettingsForm(forms.ModelForm):
 
         elif package_name == "STANDARD":
             for field_name in [
-                "school_logo",
-                "principal_signature",
                 "primary_color",
                 "secondary_color",
-                "school_motto",
             ]:
                 self.fields.pop(field_name, None)
 
@@ -95,6 +99,8 @@ class SchoolSettingsForm(forms.ModelForm):
             "account_number",
             "principal_name",
             "principal_signature",
+            "head_teacher_name",
+            "head_teacher_signature",
             "primary_color",
             "secondary_color",
             "report_card_heading",
@@ -154,6 +160,13 @@ class SchoolSettingsForm(forms.ModelForm):
                     "class": "form-control",
                 }
             ),
+            
+            "head_teacher_name": forms.TextInput(
+                attrs={
+                    "class": "form-control",
+                }
+            ),
+            
             "primary_color": forms.TextInput(
                 attrs={
                     "class": "form-control",
