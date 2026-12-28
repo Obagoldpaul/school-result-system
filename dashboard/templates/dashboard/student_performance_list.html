@@ -1,15 +1,17 @@
 {% extends 'base.html' %}
 
-{% block title %}Student Performance{% endblock %}
+{% block title %}Learner Performance{% endblock %}
 
 {% block content %}
 
 <div class="container-fluid py-4">
 
     <div class="mb-4">
-        <h2 class="fw-bold mb-1">Student Performance</h2>
+        <h2 class="fw-bold mb-1">
+            {{ learner_label_plural }} Performance
+        </h2>
         <p class="text-muted mb-0">
-            Select a student to view their academic performance across completed terms.
+            Select a {{ learner_label|lower }} to view their academic performance across completed terms.
         </p>
     </div>
 
@@ -61,7 +63,7 @@
                     <table class="table table-hover align-middle mb-0">
                         <thead>
                             <tr>
-                                <th>Student Name</th>
+                                <th>{{ learner_label }} Name</th>
                                 <th>Admission No.</th>
                                 <th>Current Class</th>
                                 <th class="text-end">Action</th>
@@ -102,7 +104,7 @@
 
                         <div class="text-muted">
                             Showing {{ students.start_index }}–{{ students.end_index }}
-                            of {{ students.paginator.count }} students
+                            of {{ students.paginator.count }} {{ learner_label_plural|lower }}
                         </div>
 
                         <nav aria-label="Student performance pagination">
@@ -156,9 +158,12 @@
 
             {% else %}
                 <div class="text-center py-5">
-                    <h5 class="fw-semibold">No Students Found</h5>
+                    <h5 class="fw-semibold">
+                        No {{ learner_label_plural }} Found
+                    </h5>
+                    
                     <p class="text-muted mb-0">
-                        There are currently no students available for your access.
+                        There are currently no {{ learner_label_plural|lower }} available for your access.
                     </p>
                 </div>
             {% endif %}

@@ -22,6 +22,7 @@ from unittest.mock import patch
 
 from django.http import HttpResponse
 from django.utils import timezone
+from announcements.models import ResultPublicationNotification
 
 from schools.models import (
     Feature,
@@ -476,6 +477,48 @@ class CreateTermViewTests(TestCase):
 
         self.assertEqual(response.status_code, 405)
         self.assertFalse(term.is_published)
+        
+    def test_publishing_term_creates_student_notification(self):
+        student_user = User.objects.create_user(
+            username="publication_test_student",
+            password="test-password",
+            school=self.school,
+            role=User.Role.STUDENT,
+        )
+
+        school_class = SchoolClass.objects.create(
+            school=self.school,
+            name="Primary 5",
+            section=SchoolClass.Section.PRIMARY,
+        )
+
+        Student.objects.create(
+            user=student_user,
+            school_class=school_class,
+            admission_number="PUB001",
+        )
+
+        term = Term.objects.create(
+            session=self.session,
+            name=Term.TermName.FIRST,
+            is_published=False,
+        )
+
+        response = self.client.post(
+            reverse("toggle_term_publication", args=[term.id])
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        term.refresh_from_db()
+        self.assertTrue(term.is_published)
+
+        self.assertTrue(
+            ResultPublicationNotification.objects.filter(
+                term=term,
+                recipient=student_user,
+            ).exists()
+        )
         
 class StudentPerformanceViewTests(TestCase):
 
@@ -1484,12 +1527,12 @@ class DashboardAllocationFilterTests(TestCase):
             level=Subject.SubjectLevel.SECONDARY,
         )
 
-    def create_allocation(self, subject, status):
+    def create_allocation(self, subject, status, term=None):
         return SubjectAllocation.objects.create(
             teacher=self.teacher,
             subject=subject,
             school_class=self.school_class,
-            term=self.term,
+            term=term or self.term,
             status=status,
         )
 
@@ -1586,5 +1629,74 @@ class DashboardAllocationFilterTests(TestCase):
         self.assertTrue(
             SubjectAllocation.objects.filter(
                 pk=historical_draft.pk
+            ).exists()
+        )
+        
+    def test_class_teacher_dashboard_counts_only_current_term_allocations(self):
+        self.teacher.is_class_teacher = True
+        self.teacher.assigned_class = self.school_class
+        self.teacher.save()
+
+        previous_term = Term.objects.create(
+            session=self.session,
+            name=Term.TermName.SECOND,
+            is_current=False,
+        )
+
+        current_allocation = self.create_allocation(
+            self.subject1,
+            SubjectAllocation.Status.SUBMITTED,
+        )
+
+        previous_allocation = self.create_allocation(
+            self.subject2,
+            SubjectAllocation.Status.SUBMITTED,
+            term=previous_term,
+        )
+
+        context = build_dashboard(self.teacher_user)
+
+        self.assertQuerySetEqual(
+            context["pending_review"].order_by("id"),
+            [current_allocation],
+        )
+
+        self.assertTrue(
+            SubjectAllocation.objects.filter(
+                pk=previous_allocation.pk
+            ).exists()
+        )
+        
+    def test_management_dashboard_counts_only_current_term_allocations(self):
+        previous_term = Term.objects.create(
+            session=self.session,
+            name=Term.TermName.SECOND,
+            is_current=False,
+        )
+
+        current_allocation = self.create_allocation(
+            self.subject1,
+            SubjectAllocation.Status.DRAFT,
+        )
+
+        previous_allocation = self.create_allocation(
+            self.subject2,
+            SubjectAllocation.Status.DRAFT,
+            term=previous_term,
+        )
+
+        context = build_dashboard(self.management_user)
+
+        self.assertQuerySetEqual(
+            context["my_allocations"].order_by("id"),
+            [current_allocation],
+        )
+
+        self.assertEqual(context["my_draft_count"], 1)
+        self.assertEqual(context["pending_submission_count"], 1)
+
+        self.assertTrue(
+            SubjectAllocation.objects.filter(
+                pk=previous_allocation.pk
             ).exists()
         )

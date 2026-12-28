@@ -453,6 +453,7 @@ def build_dashboard(user):
                 .filter(
                     school_class=teacher.assigned_class,
                     school_class__school=school,
+                    term=current_term,
                     school_class__classsubject__subject_id=F("subject_id"),
                 )
             )
@@ -465,6 +466,14 @@ def build_dashboard(user):
                     is_active=True,
                 )
             )
+            
+            if teacher.assigned_class.section in [
+                SchoolClass.Section.PRE_PRIMARY,
+                SchoolClass.Section.PRIMARY,
+            ]:
+                my_class_learner_label_plural = "Pupils"
+            else:
+                my_class_learner_label_plural = "Students"
 
             context.update({
 
@@ -486,6 +495,9 @@ def build_dashboard(user):
 
                 "my_class_term":
                     current_term,
+                    
+                "my_class_learner_label_plural":
+                    my_class_learner_label_plural,
 
             })
 
@@ -632,6 +644,7 @@ def build_dashboard(user):
             SubjectAllocation.objects
             .filter(
                 school_class__school=school,
+                term=current_term,
                 school_class__classsubject__subject_id=F("subject_id"),
             )
             .select_related(

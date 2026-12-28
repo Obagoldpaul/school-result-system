@@ -125,7 +125,7 @@
             </div>
 
             <div class="billing-label">
-                Students Owing
+                Learners Owing
             </div>
 
         </div>
@@ -184,7 +184,7 @@
             <a href="{% url 'students_owing' %}" class="btn btn-warning w-100 py-3">
 
                 ⚠️<br>
-                Students Owing
+                Learners Owing
 
             </a>
 
@@ -252,7 +252,7 @@
 
             <tr>
 
-                <th>Student</th>
+                <th>Learner</th>
                 <th>Amount</th>
                 <th>Term</th>
                 <th>Date</th>
@@ -321,7 +321,7 @@
         </h2>
 
         <p class="text-muted mb-0">
-            Students
+            Learners
         </p>
 
     </div>
@@ -491,7 +491,7 @@
                 class="btn btn-success w-100 py-3"
             >
                 👨‍🎓<br>
-                Register Student
+                Register Learner
             </a>
 
         </div>
@@ -739,7 +739,7 @@
                         <div>
 
                             <h5 class="mb-2">
-                                Students Owing
+                                Learners Owing
                             </h5>
 
                             <p class="text-muted mb-3">
@@ -747,12 +747,12 @@
                                 {% if billing_students_owing %}
 
                                     {{ billing_students_owing }}
-                                    student{{ billing_students_owing|pluralize }}
+                                    learner{{ billing_students_owing|pluralize }}
                                     currently owing fees.
 
                                 {% else %}
 
-                                    No students currently owing.
+                                    No learners currently owing.
 
                                 {% endif %}
 
@@ -774,7 +774,7 @@
                             href="{% url 'students_owing' %}"
                             class="btn btn-danger btn-sm"
                         >
-                            View Students Owing
+                            View Learners Owing
                         </a>
 
                     {% else %}
@@ -815,7 +815,7 @@
                                 {% if attendance_alert %}
 
                                     {{ attendance_unmarked_count }}
-                                    student{{ attendance_unmarked_count|pluralize }}
+                                    learner{{ attendance_unmarked_count|pluralize }}
                                     not yet marked today.
 
                                 {% else %}
@@ -2402,7 +2402,7 @@ TEACHER TIMETABLE
 <div class="section-card">
 
     <h3>
-        My Class Students ({{ my_class_students|length }})
+        My Class {{ my_class_learner_label_plural }} ({{ my_class_students|length }})
     </h3>
 
 

@@ -35,6 +35,9 @@ from students.services import (
     classify_performance_trend,
 )
 
+from django.db import transaction
+from announcements.models import create_result_publication_notifications
+
 @login_required
 def home(request):
 
@@ -341,8 +344,12 @@ def toggle_term_publication(request, term_id):
         session__school=request.user.school,
     )
 
-    term.is_published = not term.is_published
-    term.save(update_fields=["is_published"])
+    with transaction.atomic():
+        term.is_published = not term.is_published
+        term.save(update_fields=["is_published"])
+
+        if term.is_published:
+            create_result_publication_notifications(term)
 
     if term.is_published:
         messages.success(
@@ -358,6 +365,7 @@ def toggle_term_publication(request, term_id):
     return redirect(
         f"{reverse('academic_management')}?session={term.session_id}"
     )
+    
 
 @login_required
 @school_permission_required("academics.manage")
@@ -657,6 +665,21 @@ def _apply_performance_session_filter(context, request):
 
     return context
 
+def _get_learner_labels(school_class=None):
+    if (
+        school_class
+        and school_class.section in [
+            SchoolClass.Section.PRE_PRIMARY,
+            SchoolClass.Section.PRIMARY,
+        ]
+    ):
+        return "Pupil", "Pupils"
+
+    if school_class:
+        return "Student", "Students"
+
+    return "Learner", "Learners"
+
 @login_required
 def student_performance(request):
     user = request.user
@@ -710,6 +733,16 @@ def student_performance(request):
         )
 
         selected_class_id = request.GET.get("class_id", "")
+        
+        selected_class = (
+            classes.filter(pk=selected_class_id).first()
+            if selected_class_id
+            else None
+        )
+
+        learner_label, learner_label_plural = _get_learner_labels(
+            selected_class
+        )
 
         students = Student.objects.filter(
             user__school_id=school.id,
@@ -741,6 +774,8 @@ def student_performance(request):
                 "classes": classes,
                 "selected_class_id": selected_class_id,
                 "show_class_filter": True,
+                "learner_label": learner_label,
+                "learner_label_plural": learner_label_plural,
             },
         )
 
@@ -769,11 +804,19 @@ def student_performance(request):
         students = Paginator(students, 25).get_page(
             request.GET.get("page")
         )
+        
+        learner_label, learner_label_plural = _get_learner_labels(
+            teacher.assigned_class
+        )
 
         return render(
             request,
             "dashboard/student_performance_list.html",
-            {"students": students},
+            {
+                "students": students,
+                "learner_label": learner_label,
+                "learner_label_plural": learner_label_plural,
+            },
         )
 
     raise PermissionDenied(
