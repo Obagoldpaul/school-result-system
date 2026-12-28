@@ -21,6 +21,10 @@ from schools.models import (
     SubscriptionPackage,
     SchoolSubscription,
 )
+
+from django.template.loader import render_to_string
+from types import SimpleNamespace
+
 from django.utils import timezone
 from academics.models import AcademicSession, Term
 from students.models import SchoolClass
@@ -2807,3 +2811,79 @@ class ReportCardCalculationTests(ScorePermissionTestMixin, TestCase):
 
         self.assertEqual(maths_row["term_scores"], [None, 80])
         self.assertEqual(maths_row["average"], 80)
+        
+
+class ReportCardSignatoryTemplateTests(TestCase):
+
+    def test_signatory_and_principal_remark_for_all_school_sections(self):
+        school_settings = SimpleNamespace(
+            head_teacher_name="Head Teacher Example",
+            head_teacher_signature=None,
+            principal_name="Principal Example",
+            principal_signature=None,
+        )
+
+        extra = SimpleNamespace(
+            teacher_remark="Teacher remark remains visible.",
+        )
+
+        section_cases = [
+            (
+                SchoolClass.Section.PRE_PRIMARY,
+                "Head Teacher Example",
+                "Head Teacher",
+                "Principal Example",
+            ),
+            (
+                SchoolClass.Section.PRIMARY,
+                "Head Teacher Example",
+                "Head Teacher",
+                "Principal Example",
+            ),
+            (
+                SchoolClass.Section.JUNIOR_SECONDARY,
+                "Principal Example",
+                "Principal",
+                "Head Teacher Example",
+            ),
+            (
+                SchoolClass.Section.SENIOR_SECONDARY,
+                "Principal Example",
+                "Principal",
+                "Head Teacher Example",
+            ),
+        ]
+
+        for section, expected_name, expected_title, unexpected_name in section_cases:
+            with self.subTest(section=section):
+                student = SimpleNamespace(
+                    school_class=SimpleNamespace(section=section),
+                )
+
+                html = render_to_string(
+                    "scores/report/signatures.html",
+                    {
+                        "student": student,
+                        "school_settings": school_settings,
+                        "extra": extra,
+                        "principal_remark": (
+                            "Principal remark remains visible."
+                        ),
+                    },
+                )
+
+                self.assertIn("Principal's Remark:", html)
+                self.assertIn(
+                    "Principal remark remains visible.",
+                    html,
+                )
+                self.assertIn(
+                    "Teacher remark remains visible.",
+                    html,
+                )
+                self.assertIn(expected_name, html)
+                self.assertIn(
+                    f"<small>{expected_title}</small>",
+                    html,
+                )
+                self.assertNotIn(unexpected_name, html)

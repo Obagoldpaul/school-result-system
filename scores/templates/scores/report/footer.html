@@ -4,7 +4,7 @@
     {% if not request.user.student_profile %}
     <p>
         <a href="{% url 'edit_report_extra' student.id term.id %}?next={{ return_url|urlencode }}">
-            Edit Remarks/Attendance
+            Edit Remarks
         </a>
     </p>
     {% endif %}

@@ -11,7 +11,7 @@
 
     </div>
 
-    <!-- Principal -->
+    <!-- Principal's Remark and Section-Based Signatory -->
     <div class="box" style="text-align:center;">
 
         <strong>Principal's Remark:</strong>
@@ -22,18 +22,37 @@
 
         <br><br>
 
-        {% if school_settings.principal_signature %}
-            <img src="{{ school_settings.principal_signature.url }}"
-                 alt="Principal Signature"
-                 style="height:40px;">
+        {% if student.school_class.section == "PRE_PRIMARY" or student.school_class.section == "PRIMARY" %}
+
+            {% if school_settings.head_teacher_signature %}
+                <img src="{{ school_settings.head_teacher_signature.url }}"
+                     alt="Head Teacher Signature"
+                     style="height:40px;">
+                <br>
+            {% endif %}
+
+            <strong>{{ school_settings.head_teacher_name|default:"Head Teacher" }}</strong>
+
             <br>
+
+            <small>Head Teacher</small>
+
+        {% else %}
+
+            {% if school_settings.principal_signature %}
+                <img src="{{ school_settings.principal_signature.url }}"
+                     alt="Principal Signature"
+                     style="height:40px;">
+                <br>
+            {% endif %}
+
+            <strong>{{ school_settings.principal_name|default:"Principal" }}</strong>
+
+            <br>
+
+            <small>Principal</small>
+
         {% endif %}
-
-        <strong>{{ school_settings.principal_name|default:"Principal" }}</strong>
-
-        <br>
-
-        <small>Principal</small>
 
     </div>
 
