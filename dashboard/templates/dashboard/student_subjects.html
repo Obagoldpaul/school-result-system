@@ -58,7 +58,7 @@
                 
                         <img
                             src="{{ student_profile.passport.url }}"
-                            alt="Student Passport"
+                            alt="{% if student_profile.school_class.section == 'PRE_PRIMARY' or student_profile.school_class.section == 'PRIMARY' %}Pupil Passport{% else %}Student Passport{% endif %}"
                             class="rounded"
                             style="
                                 width:70px;

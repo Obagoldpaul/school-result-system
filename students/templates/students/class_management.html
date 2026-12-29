@@ -19,7 +19,7 @@ Class Management
                 </h3>
 
                 <small>
-                    Manage classes, students and class progression
+                    Manage classes, learners and class progression
                 </small>
             </div>
 
@@ -102,10 +102,10 @@ Class Management
                                     {{ school_class.student_count }}
                                 </strong>
 
-                                {% if school_class.student_count == 1 %}
-                                    Student
+                                {% if school_class.section == "PRE_PRIMARY" or school_class.section == "PRIMARY" %}
+                                    {% if school_class.student_count == 1 %}Pupil{% else %}Pupils{% endif %}
                                 {% else %}
-                                    Students
+                                    {% if school_class.student_count == 1 %}Student{% else %}Students{% endif %}
                                 {% endif %}
 
                             </div>
@@ -240,7 +240,7 @@ Class Management
                         class="btn btn-outline-primary w-100 py-3">
 
                         👨‍🎓<br>
-                        View All Students
+                        View All Learners
 
                     </a>
 
@@ -253,7 +253,7 @@ Class Management
                         class="btn btn-outline-success w-100 py-3">
 
                         ➕<br>
-                        Register Student
+                        Register Learner
 
                     </a>
 

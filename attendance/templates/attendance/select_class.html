@@ -36,7 +36,13 @@
                             </h4>
 
                             <p class="text-muted">
-                                Daily student attendance
+                                Daily
+                                {% if c.section == "PRE_PRIMARY" or c.section == "PRIMARY" %}
+                                    pupil
+                                {% else %}
+                                    student
+                                {% endif %}
+                                attendance
                             </p>
 
                             <a

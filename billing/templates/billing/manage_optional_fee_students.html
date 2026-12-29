@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 
 {% block title %}
-Manage Optional Fee Students
+Manage Optional Fee Learners
 {% endblock %}
 
 {% block content %}
@@ -76,7 +76,7 @@ Manage Optional Fee Students
                             name="search"
                             value="{{ search }}"
                             class="form-control"
-                            placeholder="Search by student name or admission number"
+                            placeholder="Search by learner name or admission number"
                         >
 
                     </div>
@@ -117,7 +117,7 @@ Manage Optional Fee Students
 
                 <br>
 
-                Students will only be charged this fee when they
+                Learners will only be charged this fee when they
                 are marked as <strong>Opted In</strong>.
 
             </div>
@@ -127,7 +127,15 @@ Manage Optional Fee Students
             <div class="mb-3">
 
                 <strong>
-                    Students found:
+                    {% if assignment.school_class %}
+                        {% if assignment.school_class.section == "PRE_PRIMARY" or assignment.school_class.section == "PRIMARY" %}
+                            Pupils found:
+                        {% else %}
+                            Students found:
+                        {% endif %}
+                    {% else %}
+                        Learners found:
+                    {% endif %}
                 </strong>
 
                 {{ total_students }}
@@ -146,7 +154,7 @@ Manage Optional Fee Students
 
                             <th>S/N</th>
 
-                            <th>Student</th>
+                            <th>Learner</th>
 
                             <th>Admission Number</th>
 
@@ -261,7 +269,7 @@ Manage Optional Fee Students
                                 class="text-center text-muted py-4"
                             >
 
-                                No students found.
+                                No learners found.
 
                             </td>
 

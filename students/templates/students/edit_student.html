@@ -1,12 +1,24 @@
 {% extends 'base.html' %}
 
-{% block title %}Edit Student{% endblock %}
+{% block title %}
+    {% if student.school_class.section == "PRE_PRIMARY" or student.school_class.section == "PRIMARY" %}
+        Edit Pupil
+    {% else %}
+        Edit Student
+    {% endif %}
+{% endblock %}
 
 {% block content %}
 
 <div class="page-header">
     <div>
-        <h1>Edit Student</h1>
+        <h1>
+            {% if student.school_class.section == "PRE_PRIMARY" or student.school_class.section == "PRIMARY" %}
+                Edit Pupil
+            {% else %}
+                Edit Student
+            {% endif %}
+        </h1>
         <p>{{ student.user.get_full_name }}</p>
     </div>
 </div>
@@ -195,7 +207,7 @@
 
             <img
                 src="{{ student.passport.url }}"
-                alt="Student Passport"
+                alt="{% if student.school_class.section == 'PRE_PRIMARY' or student.school_class.section == 'PRIMARY' %}Pupil Passport{% else %}Student Passport{% endif %}"
                 class="passport-preview"
             >
 
@@ -249,7 +261,7 @@
                 </button>
             
                 <img id="student-captured-preview"
-                     alt="Captured student photograph"
+                     alt="{% if student.school_class.section == 'PRE_PRIMARY' or student.school_class.section == 'PRIMARY' %}Captured pupil photograph{% else %}Captured student photograph{% endif %}"
                      style="display:none;width:150px;height:180px;object-fit:cover;border-radius:8px;border:1px solid #ddd;">
             
                 <p id="student-camera-message"

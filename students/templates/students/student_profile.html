@@ -1,7 +1,11 @@
 {% extends "base.html" %}
 
 {% block title %}
-Student Profile
+        {% if student.school_class.section == "PRE_PRIMARY" or student.school_class.section == "PRIMARY" %}
+            Pupil Profile 
+        {% else %}
+            Student Profile
+        {% endif %}
 {% endblock %}
 
 {% block content %}
@@ -24,14 +28,22 @@ Student Profile
 
                 <small>
 
-                    Student Bio-Data Record
+                    {% if student.school_class.section == "PRE_PRIMARY" or student.school_class.section == "PRIMARY" %}
+                        Pupil Bio-Data Record
+                    {% else %}
+                        Student Bio-Data Record
+                    {% endif %}
 
                 </small>
 
             </div>
 
             <h3 class="text-white mb-0">
-                Student Profile
+                {% if student.school_class.section == "PRE_PRIMARY" or student.school_class.section == "PRIMARY" %}
+                    Pupil Profile 
+                {% else %}
+                    Student Profile
+                {% endif %}
             </h3>
 
             <a href="{% url 'student_list' %}" class="btn btn-light">
@@ -134,7 +146,7 @@ Student Profile
 
                     {% if student.passport %}
                 
-                        <img src="{{ student.passport.url }}" alt="Student Passport" style="
+                        <img src="{{ student.passport.url }}" alt="{% if student.school_class.section == 'PRE_PRIMARY' or student.school_class.section == 'PRIMARY' %}Pupil Passport{% else %}Student Passport{% endif %}" style="
                             width:150px;
                             height:180px;
                             object-fit:cover;
@@ -178,7 +190,11 @@ Student Profile
 
                     <p class="text-muted">
 
-                        Student Profile Record
+                        {% if student.school_class.section == "PRE_PRIMARY" or student.school_class.section == "PRIMARY" %}
+                            Pupil Profile Record
+                        {% else %}
+                            Student Profile Record
+                        {% endif %}
 
                     </p>
 
@@ -313,7 +329,11 @@ Student Profile
 
                 <a href="{% url 'edit_student' student.id %}" class="btn btn-warning">
 
-                    ✏ Edit Student
+                    {% if student.school_class.section == "PRE_PRIMARY" or student.school_class.section == "PRIMARY" %}
+                        ✏ Edit Pupil
+                    {% else %}
+                        ✏ Edit Student
+                    {% endif %}
 
                 </a>
 
@@ -326,8 +346,6 @@ Student Profile
                 <a href="{% url 'student_payment_history' student.id %}" class="btn btn-outline-success">
 
                     💰 Payment History
-
-                </a>
 
                 </a>
 

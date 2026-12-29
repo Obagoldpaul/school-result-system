@@ -217,7 +217,11 @@
         </div>
 
         <div class="stat-label">
-            Students
+            {% if selected_class.section == "PRE_PRIMARY" or selected_class.section == "PRIMARY" %}
+                Pupils
+            {% else %}
+                Students
+            {% endif %}
         </div>
 
     </div>
@@ -290,7 +294,13 @@
 
                     <th>Position</th>
 
-                    <th>Student</th>
+                    <th>
+                        {% if selected_class.section == "PRE_PRIMARY" or selected_class.section == "PRIMARY" %}
+                            Pupil
+                        {% else %}
+                            Student
+                        {% endif %}
+                    </th>
 
                     <th>Admission No.</th>
 

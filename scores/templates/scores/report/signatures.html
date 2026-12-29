@@ -14,7 +14,11 @@
     <!-- Principal's Remark and Section-Based Signatory -->
     <div class="box" style="text-align:center;">
 
-        <strong>Principal's Remark:</strong>
+        {% if student.school_class.section == "PRE_PRIMARY" or student.school_class.section == "PRIMARY" %}
+            <strong>Head Teacher's Remark:</strong>
+        {% else %}
+            <strong>Principal's Remark:</strong>
+        {% endif %}
 
         <br><br>
 

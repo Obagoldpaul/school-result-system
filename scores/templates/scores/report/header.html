@@ -107,5 +107,11 @@
     </div>
 
     <div class="report-title">
-        {{ school_settings.report_card_heading|default:"STUDENT REPORT CARD" }}
+        {% if school_settings.report_card_heading %}
+            {{ school_settings.report_card_heading }}
+        {% elif student.school_class.section == "PRE_PRIMARY" or student.school_class.section == "PRIMARY" %}
+            PUPIL REPORT CARD
+        {% else %}
+            STUDENT REPORT CARD
+        {% endif %}
     </div>

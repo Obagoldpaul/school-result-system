@@ -37,7 +37,14 @@
     <div class="col-md-4">
         <div class="card shadow-sm text-center">
             <div class="card-body">
-                <div class="text-muted">Total Students</div>
+                <div class="text-muted">
+                    Total
+                    {% if selected_class.section == "PRE_PRIMARY" or selected_class.section == "PRIMARY" %}
+                        Pupils
+                    {% else %}
+                        Students
+                    {% endif %}
+                </div>
                 <h3>{{ total_students }}</h3>
             </div>
         </div>
@@ -46,7 +53,13 @@
     <div class="col-md-4">
         <div class="card shadow-sm text-center">
             <div class="card-body">
-                <div class="text-muted">Students Marked</div>
+                <div class="text-muted">
+                    {% if selected_class.section == "PRE_PRIMARY" or selected_class.section == "PRIMARY" %}
+                        Pupils Marked
+                    {% else %}
+                        Students Marked
+                    {% endif %}
+                </div>
                 <h3>{{ students_marked }}</h3>
             </div>
         </div>

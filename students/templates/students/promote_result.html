@@ -10,16 +10,28 @@
 
     {% if action == "Promoted" %}
         <p>
-            <strong>{{ count }}</strong> student(s) have been moved
+            <strong>{{ count }}</strong>
+            {% if from_class.section == "PRE_PRIMARY" or from_class.section == "PRIMARY" %}
+                pupil{{ count|pluralize }}
+            {% else %}
+                student{{ count|pluralize }}
+            {% endif %}
+            {% if count == 1 %}has{% else %}have{% endif %} been moved
             from <strong>{{ from_class }}</strong> to
             <strong>{{ to_class }}</strong>.
         </p>
 
     {% elif action == "Graduated" %}
         <p>
-            <strong>{{ count }}</strong> student(s) from
-            <strong>{{ from_class }}</strong> have been marked as
-            graduated and made inactive.
+            <strong>{{ count }}</strong>
+            {% if from_class.section == "PRE_PRIMARY" or from_class.section == "PRIMARY" %}
+                pupil{{ count|pluralize }}
+            {% else %}
+                student{{ count|pluralize }}
+            {% endif %}
+            from <strong>{{ from_class }}</strong>
+            {% if count == 1 %}has{% else %}have{% endif %}
+            been marked as graduated and made inactive.
         </p>
     {% endif %}
 
@@ -29,7 +41,7 @@
         </a>
         |
         <a href="{% url 'student_list' %}">
-            View Students
+            View Learners
         </a>
     </p>
 </div>

@@ -60,7 +60,11 @@
                     <div class="card-body">
 
                         <div class="text-muted">
-                            Total Students
+                            {% if school_class.section == "PRE_PRIMARY" or school_class.section == "PRIMARY" %}
+                                Total Pupils
+                            {% else %}
+                                Total Students
+                            {% endif %}
                         </div>
 
                         <h3 class="mb-0">
@@ -211,7 +215,12 @@
                 <div class="card-header">
 
                     <strong>
-                        {{ school_class }} Students
+                        {{ school_class }}
+                        {% if school_class.section == "PRE_PRIMARY" or school_class.section == "PRIMARY" %}
+                            Pupils
+                        {% else %}
+                            Students
+                        {% endif %}
                     </strong>
 
                 </div>
@@ -236,7 +245,11 @@
                                     </th>
 
                                     <th>
-                                        Student Name
+                                        {% if school_class.section == "PRE_PRIMARY" or school_class.section == "PRIMARY" %}
+                                            Pupil Name
+                                        {% else %}
+                                            Student Name
+                                        {% endif %}
                                     </th>
 
                                     <th class="text-center">
@@ -335,8 +348,13 @@
                                         class="text-center py-4"
                                     >
 
-                                        No active students found
-                                        in this class.
+                                        No active
+                                        {% if school_class.section == "PRE_PRIMARY" or school_class.section == "PRIMARY" %}
+                                            pupils
+                                        {% else %}
+                                            students
+                                        {% endif %}
+                                        found in this class.
 
                                     </td>
 

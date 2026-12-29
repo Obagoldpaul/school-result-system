@@ -52,7 +52,7 @@
                     {% if student.passport %}
                         <img
                             src="{{ student.passport.url }}"
-                            alt="Student Passport"
+                            alt="{% if student.school_class.section == 'PRE_PRIMARY' or student.school_class.section == 'PRIMARY' %}Pupil Passport{% else %}Student Passport{% endif %}"
                             class="rounded"
                             style="
                                 width: 70px;
@@ -152,7 +152,7 @@
 
                     <p class="text-muted mb-0">
                         There are currently no academic terms available
-                        for this student.
+                        for this {% if student.school_class.section == "PRE_PRIMARY" or student.school_class.section == "PRIMARY" %}pupil{% else %}student{% endif %}.
                     </p>
 
                 </div>

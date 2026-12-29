@@ -13,13 +13,25 @@
     {{ allocation.get_status_display }}
 </p>
 
-<h2>Student Scores for Approval</h2>
+<h2>
+    {% if allocation.school_class.section == "PRE_PRIMARY" or allocation.school_class.section == "PRIMARY" %}
+        Pupil Scores for Approval
+    {% else %}
+        Student Scores for Approval
+    {% endif %}
+</h2>
 
 <table>
     <thead>
         <tr>
             <th>Admission No.</th>
-            <th>Student Name</th>
+            <th>
+                {% if allocation.school_class.section == "PRE_PRIMARY" or allocation.school_class.section == "PRIMARY" %}
+                    Pupil Name
+                {% else %}
+                    Student Name
+                {% endif %}
+            </th>
             <th>CA (40)</th>
             <th>Exam (60)</th>
             <th>Total (100)</th>
@@ -45,7 +57,15 @@
 
         {% empty %}
         <tr>
-            <td colspan="5">No student scores found for this allocation.</td>
+            <td colspan="5">
+                No
+                {% if allocation.school_class.section == "PRE_PRIMARY" or allocation.school_class.section == "PRIMARY" %}
+                    pupil
+                {% else %}
+                    student
+                {% endif %}
+                scores found for this allocation.
+            </td>
         </tr>
         {% endfor %}
     </tbody>

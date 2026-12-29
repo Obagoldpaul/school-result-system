@@ -8,7 +8,13 @@
     <meta charset="UTF-8">
 
     <title>
-        Students Owing - {{ session.name }} - {{ term.get_name_display }}
+        {% if selected_class and selected_class.section == "PRE_PRIMARY" or selected_class and selected_class.section == "PRIMARY" %}
+            Pupils Owing - {{ session.name }} - {{ term.get_name_display }}
+        {% elif selected_class %}
+            Students Owing - {{ session.name }} - {{ term.get_name_display }}
+        {% else %}
+            Learners Owing - {{ session.name }} - {{ term.get_name_display }}
+        {% endif %}
     </title>
 
     <style>
@@ -150,7 +156,13 @@
         </div>
 
         <div class="report-title">
-            STUDENTS OWING REPORT
+            {% if selected_class and selected_class.section == "PRE_PRIMARY" or selected_class and selected_class.section == "PRIMARY" %}
+                PUPILS OWING REPORT
+            {% elif selected_class %}
+                STUDENTS OWING REPORT
+            {% else %}
+                LEARNERS OWING REPORT
+            {% endif %}
         </div>
 
         <div class="report-info">
@@ -204,7 +216,13 @@
                 </th>
 
                 <th>
-                    Student
+                    {% if selected_class and selected_class.section == "PRE_PRIMARY" or selected_class and selected_class.section == "PRIMARY" %}
+                        Pupil
+                    {% elif selected_class %}
+                        Student
+                    {% else %}
+                        Learner
+                    {% endif %}
                 </th>
 
                 <th>
@@ -329,7 +347,7 @@
 
                 <td colspan="9" class="center">
 
-                    No students owing for this selection.
+                    No learners owing for this selection.
 
                 </td>
 
@@ -349,7 +367,13 @@
     <div class="summary">
 
         <strong>
-            Total Students Owing:
+            {% if selected_class and selected_class.section == "PRE_PRIMARY" or selected_class and selected_class.section == "PRIMARY" %}
+                Total Pupil Owing:
+            {% elif selected_class %}
+                Total Student Owing:
+            {% else %}
+            Total Learner Owing:
+            {% endif %}
         </strong>
 
         {{ rows|length }}

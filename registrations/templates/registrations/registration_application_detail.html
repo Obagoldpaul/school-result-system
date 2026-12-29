@@ -388,7 +388,17 @@ Registration Application
             <div class="card mb-4">
 
                 <div class="card-header">
-                    <strong>Student Information</strong>
+                    <strong>
+                        {% if application.requested_class %}
+                            {% if application.requested_class.section == "PRE_PRIMARY" or application.requested_class.section == "PRIMARY" %}
+                                Pupil Information
+                            {% else %}
+                                Student Information
+                            {% endif %}
+                        {% else %}
+                            Learner Information
+                        {% endif %}
+                    </strong>
                 </div>
 
                 <div class="card-body">

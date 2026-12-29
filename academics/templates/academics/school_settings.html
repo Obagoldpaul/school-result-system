@@ -74,7 +74,7 @@
         <h2>School Payment Account</h2>
 
         <p class="text-muted">
-            These details will be displayed to students and parents
+            These details will be displayed to learners and parents
             when making school fee payments.
         </p>
 
@@ -205,14 +205,14 @@
         <h2>Registration Settings</h2>
 
         <p class="text-muted">
-            Control whether students and teachers can submit public registration
+            Control whether learners and teachers can submit public registration
             applications for this school.
         </p>
 
         <div class="form-group">
             <label>
                 {{ form.student_registration_enabled }}
-                Allow Student Registration
+                Allow Learner Registration
             </label>
             {{ form.student_registration_enabled.errors }}
         </div>
@@ -240,7 +240,7 @@
 
         <div class="form-group">
             <label for="student-registration-url">
-                Student Registration Link
+                Learner Registration Link
             </label>
 
             {% if school_settings.student_registration_enabled %}

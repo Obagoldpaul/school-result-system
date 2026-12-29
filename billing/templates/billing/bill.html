@@ -78,7 +78,16 @@
     </div>
 
     <h2 style="text-align:center;">SCHOOL FEE BILL</h2>
-    <p><strong>Student:</strong> {{ student.user.get_full_name }}</p>
+    <p>
+        <strong>
+            {% if student.school_class.section == "PRE_PRIMARY" or student.school_class.section == "PRIMARY" %}
+                Pupil:
+            {% else %}
+                Student:
+            {% endif %}
+        </strong>
+        {{ student.user.get_full_name }}
+    </p>
     <p><strong>Admission No.:</strong> {{ student.admission_number }}</p>
     <p><strong>Class:</strong> {{ student.school_class }}</p>
     <p><strong>Term:</strong> {{ term }}</p>
@@ -154,7 +163,13 @@
 </table>
 
 <p style="margin-top:30px; font-size:11px; color:#666;">
-    This bill reflects the fees assigned to the student for {{ term }}.
+    This bill reflects the fees assigned to the
+    {% if student.school_class.section == "PRE_PRIMARY" or student.school_class.section == "PRIMARY" %}
+        pupil
+    {% else %}
+        student
+    {% endif %}
+    for {{ term }}.
 </p>
 </body>
 

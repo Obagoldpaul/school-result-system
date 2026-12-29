@@ -11,7 +11,7 @@
           content="width=device-width, initial-scale=1.0">
 
     <title>
-        {{ school.name }} - Student Registration
+        {{ school.name }} - Learner Registration
     </title>
 
     <link rel="preconnect"
@@ -372,7 +372,7 @@
             </h1>
 
             <div class="platform-name">
-                Student Registration
+                Learner Registration
             </div>
 
         </div>
@@ -383,7 +383,7 @@
         <div class="registration-body">
 
             <div class="registration-title">
-                Student Registration Application
+                Learner Registration Application
             </div>
 
             <div class="registration-intro">
@@ -499,7 +499,7 @@
                                             </button>
 
                                             <img id="student-captured-preview"
-                                                alt="Captured student photograph"
+                                                alt="Captured learner photograph"
                                                 style="display:none;width:150px;height:180px;object-fit:cover;border-radius:8px;border:1px solid #ddd;">
 
                                             <p id="student-camera-message"
@@ -818,8 +818,8 @@
 
             message.textContent =
                 currentFacingMode === "user"
-                    ? "Front camera active. Position the student and capture the photo."
-                    : "Rear camera active. Position the student and capture the photo.";
+                    ? "Front camera active. Position the learner and capture the photo."
+                    : "Rear camera active. Position the learner and capture the photo.";
 
         } catch (error) {
 
@@ -1021,7 +1021,7 @@
                     warningBox.textContent =
                         `Possible duplicate found: ${userText} and ` +
                         `${applicationText} in this school. ` +
-                        "Please check whether this student has already applied " +
+                        "Please check whether this learner has already applied " +
                         "or registered before continuing. " +
                         "If these are different people, you may proceed.";
     

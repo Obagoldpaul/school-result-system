@@ -22,7 +22,13 @@
 
                 <div class="col-md-6">
                     <p>
-                        <strong>Student:</strong>
+                        <strong>
+                            {% if payment.student.school_class.section == "PRE_PRIMARY" or payment.student.school_class.section == "PRIMARY" %}
+                                Pupil:
+                            {% else %}
+                                Student:
+                            {% endif %}
+                        </strong>
                         {{ payment.student.user.get_full_name }}
                     </p>
 

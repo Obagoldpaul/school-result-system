@@ -305,11 +305,23 @@
 
         </div>
 
-        <div class="section-title">Student Information</div>
+        <div class="section-title">
+            {% if payment.opening_balance.student.school_class.section == "PRE_PRIMARY" or payment.opening_balance.student.school_class.section == "PRIMARY" %}
+                Pupil Information
+            {% else %}
+                Student Information
+            {% endif %}
+        </div>
 
         <table>
             <tr>
-                <td>Student Name</td>
+                <td>
+                    {% if payment.opening_balance.student.school_class.section == "PRE_PRIMARY" or payment.opening_balance.student.school_class.section == "PRIMARY" %}
+                        Pupil Name
+                    {% else %}
+                        Student Name
+                    {% endif %}
+                </td>
                 <td>
                     {{ payment.opening_balance.student.user.get_full_name }}
                 </td>

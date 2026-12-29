@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 
-{% block title %}{% if request.user.id == student.user_id %}My Performance{% else %}Student Performance{% endif %}{% endblock %}
+{% block title %}{% if request.user.id == student.user_id %}My Performance{% elif student.school_class.section == "PRE_PRIMARY" or student.school_class.section == "PRIMARY" %}Pupil Performance{% else %}Student Performance{% endif %}{% endblock %}
 
 {% block content %}
 
@@ -13,7 +13,11 @@
                 class="btn btn-outline-secondary"
             >
                 <i class="bi bi-arrow-left"></i>
-                Back to Student List
+                {% if student.school_class.section == "PRE_PRIMARY" or student.school_class.section == "PRIMARY" %}
+                    Back to Pupil List
+                {% else %}
+                    Back to Student List
+                {% endif %}
             </a>
         </div>
     {% endif %}
@@ -23,7 +27,11 @@
             {% if request.user.id == student.user_id %}
                 My Performance
             {% else %}
-                Student Performance
+                {% if student.school_class.section == "PRE_PRIMARY" or student.school_class.section == "PRIMARY" %}
+                    Pupil Performance
+                {% else %}
+                    Student Performance
+                {% endif %}
             {% endif %}
         </h2>
         <p class="text-muted mb-0">

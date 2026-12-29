@@ -1,13 +1,25 @@
 {% extends 'base.html' %}
 {% load humanize %}
 
-{% block title %}Student Account Statement{% endblock %}
+{% block title %}
+    {% if student.school_class.section == "PRE_PRIMARY" or student.school_class.section == "PRIMARY" %}
+        Pupil Account Statement
+    {% else %}
+        Student Account Statement
+    {% endif %}
+{% endblock %}
 
 {% block content %}
 <div class="container mt-4">
     <div class="d-flex justify-content-between align-items-start mb-3">
         <div>
-            <h2 class="mb-1">Student Account Statement</h2>
+            <h2 class="mb-1">
+                {% if student.school_class.section == "PRE_PRIMARY" or student.school_class.section == "PRIMARY" %}
+                    Pupil Account Statement
+                {% else %}
+                    Student Account Statement
+                {% endif %}
+            </h2>
             <p class="mb-0"><strong>{{ student.user.get_full_name|default:student.admission_number }}</strong> &mdash;
                 {{ student.admission_number }}</p>
         </div>
@@ -127,7 +139,14 @@
         </div>
     </section>
     {% empty %}
-    <p class="text-muted">No assigned fees or payment allocations are available for this student.</p>
+    <p class="text-muted">
+        No assigned fees or payment allocations are available for this
+        {% if student.school_class.section == "PRE_PRIMARY" or student.school_class.section == "PRIMARY" %}
+            pupil.
+        {% else %}
+            student.
+        {% endif %}
+    </p>
     {% endfor %}
 
     {% if opening_balance %}

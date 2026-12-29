@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 
 {% block title %}
-Register Student
+Register Learner
 {% endblock %}
 
 
@@ -13,7 +13,7 @@ Register Student
 
         <div class="card-header bg-primary text-white">
             <h3 class="mb-0">
-                Register New Student
+                Register New Learner
             </h3>
         </div>
 
@@ -134,7 +134,7 @@ Register Student
                             </div>
                         
                             <img id="student-register-captured"
-                                 alt="Captured student photograph"
+                                 alt="Captured learner photograph"
                                  style="
                                     display:none;
                                     width:120px;
@@ -670,7 +670,7 @@ Register Student
 
 
                 <button class="btn btn-success btn-lg">
-                    Register Student
+                    Register Learner
                 </button>
 
 
@@ -1091,7 +1091,7 @@ Register Student
                     warningBox.textContent =
                         `Possible duplicate found: ${userText} and ` +
                         `${applicationText} in this school. ` +
-                        "Please check whether this student is already registered " +
+                        "Please check whether this learner is already registered " +
                         "before continuing. If these are different people, you may proceed.";
     
                     warningBox.style.display = "block";

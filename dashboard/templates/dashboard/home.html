@@ -1344,7 +1344,7 @@ STUDENT PROFILE
 
             {% if request.user.student_profile.passport %}
 
-                <img src="{{ request.user.student_profile.passport.url }}" alt="Student Passport" style="
+                <img src="{{ request.user.student_profile.passport.url }}" alt="{% if request.user.student_profile.school_class.section == 'PRE_PRIMARY' or request.user.student_profile.school_class.section == 'PRIMARY' %}Pupil Passport{% else %}Student Passport{% endif %}" style="
                     width:150px;
                     height:180px;
                     object-fit:cover;
