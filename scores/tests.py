@@ -2872,7 +2872,7 @@ class ReportCardSignatoryTemplateTests(TestCase):
                     },
                 )
 
-                self.assertIn("Principal's Remark:", html)
+                self.assertIn(f"{expected_title}'s Remark:", html)
                 self.assertIn(
                     "Principal remark remains visible.",
                     html,
